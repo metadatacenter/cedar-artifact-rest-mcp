@@ -1,5 +1,7 @@
 package org.metadatacenter.cedar.rest;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * A serialization an artifact travels in, on the wire and at the tool boundary. Both are equal
  * serializations of the artifact model; YAML is the one this MCP prefers, because it is an order of
@@ -26,7 +28,7 @@ public enum ArtifactFormat
   }
 
   /** The format a {@code format} tool argument names; anything but {@code json} means YAML. */
-  public static ArtifactFormat fromArgument(String argument)
+  public static ArtifactFormat fromArgument(@Nullable String argument)
   {
     return "json".equalsIgnoreCase(argument) ? JSON : YAML;
   }

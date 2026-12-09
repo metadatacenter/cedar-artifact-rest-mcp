@@ -1,5 +1,7 @@
 package org.metadatacenter.cedar.rest;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The HTTP seam to the CEDAR resource server. An interface so tool handlers can be unit-tested
  * against a fake transport without a live server (the production implementation is
@@ -22,12 +24,12 @@ public interface CedarHttp
    *                     artifact, and answers 428 without it.
    * @return the status, body and entity tag of the response
    */
-  CedarResponse request(String method, String pathAndQuery, String body,
-      ArtifactFormat bodyFormat, ArtifactFormat accept, String ifMatch);
+  CedarResponse request(String method, String pathAndQuery, @Nullable String body,
+      @Nullable ArtifactFormat bodyFormat, ArtifactFormat accept, @Nullable String ifMatch);
 
   /** A request that asserts nothing about the artifact's revision, which is every read. */
-  default CedarResponse request(String method, String pathAndQuery, String body,
-      ArtifactFormat bodyFormat, ArtifactFormat accept)
+  default CedarResponse request(String method, String pathAndQuery, @Nullable String body,
+      @Nullable ArtifactFormat bodyFormat, ArtifactFormat accept)
   {
     return request(method, pathAndQuery, body, bodyFormat, accept, null);
   }
@@ -39,7 +41,7 @@ public interface CedarHttp
    * representation — {@code "3"} for JSON, {@code "3-yaml"}, {@code "3-yaml-compact-v2"} — and reads the
    * revision out of whichever it is given, so the tag from any read satisfies the precondition.
    */
-  record CedarResponse(int status, String body, String etag)
+  record CedarResponse(int status, String body, @Nullable String etag)
   {
     /** A response whose entity tag is unknown or absent, which is what a fake transport supplies. */
     public CedarResponse(int status, String body)

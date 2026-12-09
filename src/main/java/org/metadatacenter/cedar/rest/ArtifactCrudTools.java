@@ -2,6 +2,7 @@ package org.metadatacenter.cedar.rest;
 
 import io.modelcontextprotocol.server.McpSyncServerExchange;
 import io.modelcontextprotocol.spec.McpSchema;
+import org.jspecify.annotations.Nullable;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -505,7 +506,7 @@ final class ArtifactCrudTools
     return request.arguments() == null ? Map.of() : request.arguments();
   }
 
-  private static String str(Map<String, Object> args, String key)
+  private static @Nullable String str(Map<String, Object> args, String key)
   {
     Object raw = args.get(key);
     return raw == null ? null : raw.toString();
@@ -519,7 +520,7 @@ final class ArtifactCrudTools
         .build();
   }
 
-  private static McpSchema.CallToolResult error(String message)
+  private static McpSchema.CallToolResult error(@Nullable String message)
   {
     return McpSchema.CallToolResult.builder()
         .content(List.of(McpSchema.TextContent.builder(message).build()))

@@ -1,5 +1,7 @@
 package org.metadatacenter.cedar.rest;
 
+import org.jspecify.annotations.Nullable;
+
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -24,8 +26,8 @@ public final class DefaultCedarHttp implements CedarHttp
     this.client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(30)).build();
   }
 
-  @Override public CedarResponse request(String method, String pathAndQuery, String body,
-      ArtifactFormat bodyFormat, ArtifactFormat accept, String ifMatch)
+  @Override public CedarResponse request(String method, String pathAndQuery, @Nullable String body,
+      @Nullable ArtifactFormat bodyFormat, ArtifactFormat accept, @Nullable String ifMatch)
   {
     if (!config.hasApiKey())
       throw new IllegalStateException(
@@ -42,8 +44,11 @@ public final class DefaultCedarHttp implements CedarHttp
         .header("Authorization", config.authorizationHeader())
         .header("Accept", accept.mediaType())
         .method(method, bodyPublisher);
-    if (body != null)
+    if (body != null) {
+      if (bodyFormat == null)
+        throw new IllegalArgumentException("a request body needs the format it is written in");
       builder.header("Content-Type", bodyFormat.mediaType());
+    }
     if (ifMatch != null && !ifMatch.isBlank())
       builder.header("If-Match", ifMatch);
 

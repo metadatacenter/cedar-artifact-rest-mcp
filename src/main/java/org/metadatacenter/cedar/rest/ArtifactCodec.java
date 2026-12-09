@@ -3,6 +3,7 @@ package org.metadatacenter.cedar.rest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -129,7 +130,7 @@ final class ArtifactCodec
    * answered with, to fetch that artifact back in a form the write could not produce. Null when the
    * document names none, which leaves the caller to answer with what it already holds.
    */
-  static String identifierOf(String text)
+  static @Nullable String identifierOf(String text)
   {
     if (looksLikeJson(text)) {
       JsonNode id = asObjectNode(text).get(JSON_LD_ID);
@@ -139,7 +140,7 @@ final class ArtifactCodec
     return id == null || id.isBlank() ? null : id;
   }
 
-  private static ArtifactType kindFromYamlType(String type)
+  private static ArtifactType kindFromYamlType(@Nullable String type)
   {
     return switch (type == null ? "" : type) {
       case "template" -> ArtifactType.TEMPLATE;
@@ -167,7 +168,7 @@ final class ArtifactCodec
         "could not determine artifact kind from @type — pass a recognizable CEDAR artifact");
   }
 
-  private static String firstType(ObjectNode node)
+  private static @Nullable String firstType(ObjectNode node)
   {
     JsonNode typeNode = node.path("@type");
     if (typeNode.isTextual())
@@ -207,7 +208,7 @@ final class ArtifactCodec
   // ---------------------------------------------------------------------
 
   /** The text of a top-level scalar, or null when the key is absent, null or not a scalar. */
-  private static String yamlScalar(String yamlText, String key)
+  private static @Nullable String yamlScalar(String yamlText, String key)
   {
     for (NodeTuple entry : yamlRoot(yamlText).getValue())
       if (entry.getKeyNode() instanceof ScalarNode name && key.equals(name.getValue()))
