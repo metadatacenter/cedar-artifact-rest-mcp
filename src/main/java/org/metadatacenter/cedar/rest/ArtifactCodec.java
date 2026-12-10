@@ -98,14 +98,9 @@ final class ArtifactCodec
   }
 
   /**
-   * The same document with its YAML identifier removed; JSON, and a document naming nothing, travel
-   * unchanged.
-   *
-   * <p>A PUT names the artifact in its path, so the body's id only repeats it. That repetition is
-   * also in the way: CEDAR refuses a YAML body carrying an id without the system-recorded keys
-   * beside it, and that is exactly the compact read-only form every default read returns. The same
-   * body without the id is the minimal form, which CEDAR accepts. JSON is not read through that
-   * rule and is left alone.
+   * The same document with its top-level YAML {@code id} key removed; JSON, and a YAML document
+   * naming no identifier, travel unchanged. Used by {@link #askServerToMintIdentifier} on create
+   * so that copying a fetched YAML artifact does not send the original's identity.
    */
   static String withoutYamlIdentifier(String text)
   {

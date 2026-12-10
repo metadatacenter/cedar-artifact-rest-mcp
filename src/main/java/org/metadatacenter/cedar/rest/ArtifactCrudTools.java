@@ -203,10 +203,8 @@ final class ArtifactCrudTools
             return error("artifact is required and must not be blank");
           Upload upload;
           try {
-            // The identifier goes before the body is sent, so a body naming a different artifact
-            // would otherwise be written silently over the one the path names. Checked while it is
-            // still there, and only when the caller supplied one — a body naming nothing is being
-            // authored against the path, which is the minimal form.
+            // Reject a body naming a different artifact before sending anything to the server.
+            // Only checked when the caller supplied an identifier in the body.
             String named = ArtifactCodec.identifierOf(text);
             if (named != null && !CedarResourceAddress.selector(named).equals(CedarResourceAddress.selector(id)))
               return error("the artifact names " + named + ", which is not the " + type.noun

@@ -358,7 +358,7 @@ final class CedarRestToolsTest
         "id", TEMPLATE_IRI, "artifact", "type: template\nname: Demo\nid: " + OTHER_IRI + "\n"));
 
     assertTrue(result.isError());
-    // The id is dropped before the body is sent, so nothing downstream could catch this.
+    // A body naming a different artifact is refused locally before any request is sent.
     assertEquals(0, http.calls.size(), "a mismatch is refused before anything reaches the server");
     assertTrue(text(result).contains(OTHER_IRI), text(result));
   }
