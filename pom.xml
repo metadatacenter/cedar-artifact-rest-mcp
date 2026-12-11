@@ -32,7 +32,7 @@
       added in 2.20. Letting annotations follow databind satisfies both, as in cedar-cee-mcp and
       cedar-artifact-mcp.
     -->
-    <jackson-databind.version>2.22.4</jackson-databind.version>
+    <jackson-databind.version>2.23.0</jackson-databind.version>
     <!--
       The version of json-schema-validator the MCP SDK loads at startup. Declared rather than left
       to resolution, which has picked a 1.x release from a transitive dependency before now; the SDK
