@@ -14,8 +14,8 @@ import java.util.function.BiFunction;
 
 /**
  * Builds the CRUD tools — {@code get / create / update / delete} for each {@link ArtifactType} —
- * against a {@link CedarHttp}. The four artifact kinds differ only by path segment and tool noun,
- * so the tools are generated rather than written out as 16 near-identical classes; the server
+ * against a {@link CedarHttp}. The five artifact kinds differ only by path segment and tool noun,
+ * so the tools are generated rather than written out as 20 near-identical classes; the server
  * registers them in a loop.
  *
  * <p>Conventions: artifact selectors use type/uuid; document IDs remain IRIs. An artifact travels in the
@@ -136,7 +136,7 @@ final class ArtifactCrudTools
                 + "JSON only if you pass format: json, carrying the identifiers the server assigned. "
                 + "WRITES to the server. Supply the artifact inline as minimal or expanded YAML; "
                 + "JSON is also accepted. Pass it verbatim, "
-                + "don't reformat." + instanceUploadHint(type) + noHandBuiltJsonLd()
+                + "don't reformat." + uploadHint(type) + noHandBuiltJsonLd()
                 + instanceValueVocabulary(type))
         .build();
 
@@ -188,7 +188,7 @@ final class ArtifactCrudTools
                 + "it with get_" + type.noun + " and compact: false, edit that, and pass it back. The "
                 + "compact form is refused, because CEDAR will not store a body that names an "
                 + "artifact without those keys beside it. JSON is also accepted. Pass it "
-                + "verbatim, don't reformat." + instanceUploadHint(type) + noHandBuiltJsonLd()
+                + "verbatim, don't reformat." + uploadHint(type) + noHandBuiltJsonLd()
                 + instanceValueVocabulary(type))
         .build();
 
@@ -372,9 +372,15 @@ final class ArtifactCrudTools
     return ArtifactFormat.fromArgument(str(args, "format"));
   }
 
-  /** For instances, reassures the caller that sparse YAML is fine — empty fields get materialized. */
-  private static String instanceUploadHint(ArtifactType type)
+  /** Type-specific authoring guidance for both create and update. */
+  private static String uploadHint(ArtifactType type)
   {
+    if (type == ArtifactType.VALUE_CONSTRAINT)
+      return " Use type: value-constraint with its own name, description, datatype and rules. "
+          + "Keep defaults, requiredness and display settings on the field. Definition writes may be disabled.";
+    if (type == ArtifactType.FIELD)
+      return " Bind with constraint: {id: <published revision IRI>, version: <exact version>} "
+          + "instead of inline YAML rules. Keep the field's own name and description.";
     return type == ArtifactType.INSTANCE
         ? " A sparse instance is fine — the server completes it against the template its isBasedOn "
             + "names, so pass the lean YAML directly. Do not fill in empty fields: YAML has no way "

@@ -74,12 +74,12 @@ final class CedarRestToolsTest
     Call first() { return calls.get(0); }
   }
 
-  @Test void registers_sixteen_crud_tools_plus_validate()
+  @Test void registers_twenty_crud_tools_plus_validate()
   {
     var names = ArtifactCrudTools.all(new FakeHttp(200, "{}")).stream().map(rt -> rt.tool().name()).toList();
-    assertEquals(16, names.size(), "4 ops x 4 types; got " + names);
+    assertEquals(20, names.size(), "4 ops x 5 types; got " + names);
     for (String op : List.of("get", "create", "update", "delete"))
-      for (String noun : List.of("template", "element", "field", "instance"))
+      for (String noun : List.of("template", "element", "field", "instance", "value_constraint"))
         assertTrue(names.contains(op + "_" + noun), "missing " + op + "_" + noun + "; got " + names);
     assertEquals("validate_artifact", ValidateArtifactTool.create(new FakeHttp(200, "{}")).tool().name());
   }
@@ -198,6 +198,44 @@ final class CedarRestToolsTest
       assertEquals(artifact, http.last().body());
       assertEquals(http.responseBody, text(result));
     }
+  }
+
+  @Test void standalone_crud_targets_the_revision_and_keeps_its_own_metadata()
+  {
+    String path = "/value-constraints/10000000-0000-4000-8000-000000000001";
+    String definition = """
+        type: value-constraint
+        name: Specimen identifier
+        description: Identifier syntax across visits
+        datatype: xsd:string
+        minLength: 6
+        id: %s
+        version: 0.0.1
+        status: draft
+        modelVersion: 1.7.0
+        """.formatted(CONSTRAINT_IRI);
+    FakeHttp http = new FakeHttp(200, definition);
+    assertEquals(definition, text(invoke(http, "get_value_constraint",
+        Map.of("id", CONSTRAINT_IRI, "compact", false))));
+    assertEquals(path, http.last().path());
+    assertFalse(invoke(http, "create_value_constraint", Map.of("artifact", definition)).isError());
+    assertEquals("/value-constraints", http.write().path());
+    assertEquals("POST", http.write().method());
+    assertNull(ArtifactCodec.identifierOf(http.write().body()));
+    assertTrue(http.write().body().contains("Identifier syntax across visits"));
+    assertEquals(path + "?compact=true", http.last().path());
+
+    http.calls.clear();
+    assertFalse(invoke(http, "update_value_constraint",
+        Map.of("id", path.substring(1), "artifact", definition)).isError());
+    assertEquals(new Call("PUT", path, definition, ArtifactFormat.YAML, ArtifactFormat.JSON, ETAG), http.write());
+    assertEquals(path + "?compact=true", http.last().path());
+    http.calls.clear();
+    assertFalse(invoke(http, "delete_value_constraint", Map.of("id", CONSTRAINT_IRI)).isError());
+    assertEquals(new Call("DELETE", path, null, null, ArtifactFormat.JSON, ETAG), http.write());
+    http.calls.clear();
+    assertTrue(invoke(http, "get_value_constraint", Map.of("id", FIELD_IRI)).isError());
+    assertTrue(http.calls.isEmpty());
   }
 
   @Test void a_constraint_identifier_cannot_be_sent_to_a_field_endpoint()

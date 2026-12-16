@@ -68,13 +68,13 @@ final class EndToEndStdioIT
       assertEquals(2, listed.path("id").asInt());
       List<String> names = new ArrayList<>();
       listed.path("result").path("tools").forEach(tool -> names.add(tool.path("name").asText()));
-      for (String noun : List.of("template", "element", "field", "instance"))
+      for (String noun : List.of("template", "element", "field", "instance", "value_constraint"))
         for (String verb : List.of("get", "create", "update", "delete"))
           assertTrue(names.contains(verb + "_" + noun),
               "missing " + verb + "_" + noun + "; got " + names);
       assertTrue(names.contains("validate_artifact"), "missing validate_artifact; got " + names);
       assertTrue(names.contains("ping"), "missing ping; got " + names);
-      assertEquals(18, names.size(), "unexpected registered tools: " + names);
+      assertEquals(22, names.size(), "unexpected registered tools: " + names);
 
       send(stdin, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":"
           + "{\"name\":\"ping\",\"arguments\":{\"message\":\"it\"}}}");

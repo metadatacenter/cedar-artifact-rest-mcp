@@ -43,7 +43,6 @@ final class ArtifactCodec
   private static final String FIELD_TYPE_IRI = "https://schema.metadatacenter.org/core/TemplateField";
   private static final String STATIC_FIELD_TYPE_IRI = "https://schema.metadatacenter.org/core/StaticTemplateField";
   private static final String CONSTRAINT_TYPE_IRI = "https://schema.metadatacenter.org/core/ValueConstraint";
-  private static final String CONSTRAINT_VALIDATION = "value-constraint";
   private static final String JSON_IS_BASED_ON = "schema:isBasedOn";
 
   private static final ObjectMapper JACKSON = new ObjectMapper();
@@ -143,7 +142,7 @@ final class ArtifactCodec
       case "template" -> ArtifactType.TEMPLATE.validateResourceType;
       case "element" -> ArtifactType.ELEMENT.validateResourceType;
       case "instance" -> ArtifactType.INSTANCE.validateResourceType;
-      case "value-constraint" -> CONSTRAINT_VALIDATION;
+      case "value-constraint" -> ArtifactType.VALUE_CONSTRAINT.validateResourceType;
       case "element-instance" -> throw new IllegalArgumentException(
           "an element instance is validated as part of the template instance that carries it");
       case "" -> throw new IllegalArgumentException(
@@ -160,7 +159,7 @@ final class ArtifactCodec
       if (ELEMENT_TYPE_IRI.equals(typeIri)) return ArtifactType.ELEMENT.validateResourceType;
       if (FIELD_TYPE_IRI.equals(typeIri) || STATIC_FIELD_TYPE_IRI.equals(typeIri))
         return ArtifactType.FIELD.validateResourceType;
-      if (CONSTRAINT_TYPE_IRI.equals(typeIri)) return CONSTRAINT_VALIDATION;
+      if (CONSTRAINT_TYPE_IRI.equals(typeIri)) return ArtifactType.VALUE_CONSTRAINT.validateResourceType;
     }
     if (node.hasNonNull(JSON_IS_BASED_ON)) return ArtifactType.INSTANCE.validateResourceType;
     throw new IllegalArgumentException(

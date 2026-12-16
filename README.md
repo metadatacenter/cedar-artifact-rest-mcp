@@ -1,12 +1,12 @@
 # cedar-artifact-rest-mcp
 
-An MCP server that manages CEDAR **artifacts** — templates, elements, fields, and instances —
+An MCP server that manages CEDAR **artifacts** — templates, elements, fields, instances, and standalone value constraints —
 through the CEDAR [**resource-server REST API**](https://resource.metadatacenter.org/api/). It is the I/O counterpart to
 [`cedar-artifact-mcp`](../cedar-artifact-mcp). That one builds, converts, and validates artifacts
 in memory; this one persists them to, and fetches them from, a live CEDAR server.
 
 It deliberately covers **only the artifact corner** of that REST API — create / fetch / update /
-delete / validate for templates, elements, fields, and instances. The rest of the CEDAR REST
+delete / validate for templates, elements, fields, instances, and standalone value constraints. The rest of the CEDAR REST
 surface — folders, search, users, groups, permissions, categories — is **out of scope** (hence the
 name; see [DESIGN.md](./DESIGN.md)). It is not, and is not meant to be, a full CEDAR REST client.
 
@@ -128,7 +128,7 @@ first.
 ## Tools
 
 Each tool is a thin wrapper over one CEDAR **resource-server** REST endpoint — `get` / `create` /
-`update` / `delete` for each of the four artifact kinds, plus server-side validation. The four
+`update` / `delete` for each of the five artifact kinds, plus server-side validation. The five
 kinds differ only by endpoint path, so the tools are generated per kind and behave identically
 within an operation; they're documented once per operation below. An artifact travels in the
 serialization it was written in and comes back in the one the caller asked for (see
@@ -138,10 +138,10 @@ thrown).
 
 | Group | Tools |
 |---|---|
-| Fetch | `get_template` · `get_element` · `get_field` · `get_instance` |
-| Create | `create_template` · `create_element` · `create_field` · `create_instance` |
-| Update | `update_template` · `update_element` · `update_field` · `update_instance` |
-| Delete | `delete_template` · `delete_element` · `delete_field` · `delete_instance` |
+| Fetch | `get_template` · `get_element` · `get_field` · `get_instance` · `get_value_constraint` |
+| Create | `create_template` · `create_element` · `create_field` · `create_instance` · `create_value_constraint` |
+| Update | `update_template` · `update_element` · `update_field` · `update_instance` · `update_value_constraint` |
+| Delete | `delete_template` · `delete_element` · `delete_field` · `delete_instance` · `delete_value_constraint` |
 | Validate | `validate_artifact` |
 | Diagnostics | `ping` |
 
@@ -151,14 +151,14 @@ legacy `.net` or foreign-host identities absolute. URL-encoding is handled for y
 identities remain full IRIs, including when updating through a short selector. Discovery (search,
 folder listing) is **out of scope**: fetch what you can name, or what a `create` just returned.
 
-### `get_{template,element,field,instance}(id)`
+### `get_{template,element,field,instance,value_constraint}(id)`
 
 Fetches an artifact by its `type/uuid` selector or full `@id` IRI (`GET /{type}/{uuid}`). Returns the
 artifact as compact, read-only YAML by default. It retains the root ID but omits nested artifact
 IDs and repository metadata. Fetch with `compact: false` before editing; pass `format: json` for
 JSON-LD.
 
-### `create_{template,element,field,instance}(artifact)`
+### `create_{template,element,field,instance,value_constraint}(artifact)`
 
 Creates a new artifact on the server (`POST /{type}`), placed in your home folder. **Writes to the
 server.** Identity is stripped from the body, so the **server** mints it — the artifact's own IRI,
@@ -167,7 +167,7 @@ root ID. A YAML body needs no `version` or `status`; the server defaults them to
 A JSON body must carry both (see DESIGN.md). A sparse instance is completed by the server, so lean
 YAML is all a caller has to write.
 
-### `update_{template,element,field,instance}(id, artifact)`
+### `update_{template,element,field,instance,value_constraint}(id, artifact)`
 
 Updates an existing artifact (`PUT /{type}/{id}`). **Writes to the server.** The `id` argument and
 the body's `@id` must agree; unlike `create`, the artifact's own identity is kept. Returns the
@@ -175,7 +175,7 @@ stored artifact, re-read after the write — the `PUT` itself answers with the a
 record rather than the artifact. The returned YAML is compact and read-only; fetch with
 `compact: false` before another update.
 
-### `delete_{template,element,field,instance}(id)`
+### `delete_{template,element,field,instance,value_constraint}(id)`
 
 Permanently deletes an artifact by IRI (`DELETE /{type}/{id}`). **Destructive and irreversible** —
 confirm with the user before calling. Returns a confirmation on success.
@@ -186,8 +186,10 @@ Validates an artifact through `POST /artifact-validations/{resource_type}` and r
 server's report unchanged. The tool reads the YAML `type` or JSON `@type`. A field bound
 to a constraint still uses field validation. A standalone `value-constraint` uses its own
 validation endpoint on servers that support it. Supply JSON or full or minimal YAML for
-standalone constraints. The server checks permissions and stores nothing. Standalone
-constraints have no separate create, read, update or delete tools in this MCP.
+standalone constraints. The server checks permissions and stores nothing. Definition writes depend
+on server policy. Bind a field with `constraint: {id: <published revision IRI>, version: <exact version>}`.
+Keep field wording and defaults local and omit inline YAML rules. Fetch the stored template as
+JSON for a form that needs the effective rules.
 
 ### `ping(message)`
 
