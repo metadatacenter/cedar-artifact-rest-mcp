@@ -42,6 +42,8 @@ final class ArtifactCodec
   private static final String ELEMENT_TYPE_IRI = "https://schema.metadatacenter.org/core/TemplateElement";
   private static final String FIELD_TYPE_IRI = "https://schema.metadatacenter.org/core/TemplateField";
   private static final String STATIC_FIELD_TYPE_IRI = "https://schema.metadatacenter.org/core/StaticTemplateField";
+  private static final String CONSTRAINT_TYPE_IRI = "https://schema.metadatacenter.org/core/ValueConstraint";
+  private static final String CONSTRAINT_VALIDATION = "value-constraint";
   private static final String JSON_IS_BASED_ON = "schema:isBasedOn";
 
   private static final ObjectMapper JACKSON = new ObjectMapper();
@@ -70,7 +72,7 @@ final class ArtifactCodec
    * {@code @type}. Used by {@code validate_artifact}, which the caller does not tell which kind it
    * is passing.
    */
-  static ArtifactType detectKind(String text)
+  static String validationResourceType(String text)
   {
     return looksLikeJson(text) ? kindFromJsonLdType(asObjectNode(text)) : kindFromYamlType(yamlScalar(text, "type"));
   }
@@ -135,30 +137,32 @@ final class ArtifactCodec
     return id == null || id.isBlank() ? null : id;
   }
 
-  private static ArtifactType kindFromYamlType(@Nullable String type)
+  private static String kindFromYamlType(@Nullable String type)
   {
     return switch (type == null ? "" : type) {
-      case "template" -> ArtifactType.TEMPLATE;
-      case "element" -> ArtifactType.ELEMENT;
-      case "instance" -> ArtifactType.INSTANCE;
+      case "template" -> ArtifactType.TEMPLATE.validateResourceType;
+      case "element" -> ArtifactType.ELEMENT.validateResourceType;
+      case "instance" -> ArtifactType.INSTANCE.validateResourceType;
+      case "value-constraint" -> CONSTRAINT_VALIDATION;
       case "element-instance" -> throw new IllegalArgumentException(
-          "the server validates templates, elements, fields and instances; an element instance is "
-              + "validated as part of the template instance that carries it");
+          "an element instance is validated as part of the template instance that carries it");
       case "" -> throw new IllegalArgumentException(
           "the YAML names no artifact kind — it needs a 'type:' key");
-      default -> ArtifactType.FIELD;
+      default -> ArtifactType.FIELD.validateResourceType;
     };
   }
 
-  private static ArtifactType kindFromJsonLdType(ObjectNode node)
+  private static String kindFromJsonLdType(ObjectNode node)
   {
     String typeIri = firstType(node);
     if (typeIri != null) {
-      if (TEMPLATE_TYPE_IRI.equals(typeIri)) return ArtifactType.TEMPLATE;
-      if (ELEMENT_TYPE_IRI.equals(typeIri)) return ArtifactType.ELEMENT;
-      if (FIELD_TYPE_IRI.equals(typeIri) || STATIC_FIELD_TYPE_IRI.equals(typeIri)) return ArtifactType.FIELD;
+      if (TEMPLATE_TYPE_IRI.equals(typeIri)) return ArtifactType.TEMPLATE.validateResourceType;
+      if (ELEMENT_TYPE_IRI.equals(typeIri)) return ArtifactType.ELEMENT.validateResourceType;
+      if (FIELD_TYPE_IRI.equals(typeIri) || STATIC_FIELD_TYPE_IRI.equals(typeIri))
+        return ArtifactType.FIELD.validateResourceType;
+      if (CONSTRAINT_TYPE_IRI.equals(typeIri)) return CONSTRAINT_VALIDATION;
     }
-    if (node.hasNonNull(JSON_IS_BASED_ON)) return ArtifactType.INSTANCE;
+    if (node.hasNonNull(JSON_IS_BASED_ON)) return ArtifactType.INSTANCE.validateResourceType;
     throw new IllegalArgumentException(
         "could not determine artifact kind from @type — pass a recognizable CEDAR artifact");
   }

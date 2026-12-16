@@ -182,11 +182,12 @@ confirm with the user before calling. Returns a confirmation on success.
 
 ### `validate_artifact(artifact)`
 
-Validates an artifact against the CEDAR meta-model using the server's authoritative
-`POST /command/validate`. The kind is read from the YAML `type:` discriminator or the JSON
-`@type`, and the artifact is checked as written. Returns the server's report — `{"validates": true|false, "warnings": [...],
-"errors": [...]}`. Read-only: nothing is created. Complements `cedar-artifact-mcp`'s client-side
-`validate_*` — this is the server's authoritative verdict.
+Validates an artifact through `POST /artifact-validations/{resource_type}` and returns the
+server's report unchanged. The tool reads the YAML `type` or JSON `@type`. A field bound
+to a constraint still uses field validation. A standalone `value-constraint` uses its own
+validation endpoint on servers that support it. Supply JSON or full or minimal YAML for
+standalone constraints. The server checks permissions and stores nothing. Standalone
+constraints have no separate create, read, update or delete tools in this MCP.
 
 ### `ping(message)`
 

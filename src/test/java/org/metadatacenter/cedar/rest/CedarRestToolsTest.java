@@ -30,6 +30,10 @@ final class CedarRestToolsTest
   private static final String TEMPLATE_IRI = "https://repo.metadatacenter.org/templates/T1";
   private static final String OTHER_IRI = "https://repo.metadatacenter.org/templates/T2";
   private static final String INSTANCE_IRI = "https://repo.metadatacenter.org/template-instances/I1";
+  private static final String FIELD_IRI =
+      "https://repo.metadatacenter.org/template-fields/30000000-0000-4000-8000-000000000001";
+  private static final String CONSTRAINT_IRI =
+      "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000001";
 
   /** One request the fake transport saw. */
   record Call(String method, String path, String body, ArtifactFormat bodyFormat, ArtifactFormat accept,
@@ -144,6 +148,95 @@ final class CedarRestToolsTest
       assertEquals(spellings.get(i), value.getValue(), "every value must keep its text: " + body);
     }
   }
+
+  @Test void bound_field_read_and_update_keep_the_binding_and_snapshot_verbatim()
+  {
+    for (String field : List.of(BOUND_YAML, BOUND_JSON)) {
+      FakeHttp http = new FakeHttp(200, field);
+      String format = field.equals(BOUND_JSON) ? "json" : "yaml";
+      McpSchema.CallToolResult read = invoke(http, "get_field", Map.of(
+          "id", FIELD_IRI, "format", format, "compact", false));
+      assertFalse(read.isError(), text(read));
+      assertEquals(field, text(read));
+      McpSchema.CallToolResult saved = invoke(http, "update_field", Map.of(
+          "id", FIELD_IRI, "artifact", text(read), "format", format, "compact", false));
+      assertFalse(saved.isError(), text(saved));
+      assertEquals(field, http.write().body());
+      assertEquals(field, text(saved));
+    }
+  }
+
+  @Test void copy_bound_field_removes_only_the_field_identifier()
+  {
+    FakeHttp http = new FakeHttp(201, BOUND_YAML);
+    McpSchema.CallToolResult yaml = invoke(http, "create_field", Map.of("artifact", BOUND_YAML));
+    assertFalse(yaml.isError(), text(yaml));
+    Map<String, Object> expected = new Yaml().load(BOUND_YAML);
+    expected.remove("id");
+    assertEquals(expected, new Yaml().load(http.write().body()));
+
+    http = new FakeHttp(201, BOUND_JSON);
+    McpSchema.CallToolResult json = invoke(http, "create_field", Map.of(
+        "artifact", BOUND_JSON, "format", "json"));
+    assertFalse(json.isError(), text(json));
+    assertEquals(ArtifactCodec.asObjectNode(BOUND_JSON).putNull("@id"),
+        ArtifactCodec.asObjectNode(http.write().body()));
+  }
+
+  @Test void standalone_constraints_and_bound_fields_use_distinct_validation_routes()
+  {
+    String yaml = "type: value-constraint\nname: Specimen identifier\ndatatype: xsd:string\nminLength: 6\n";
+    String json = "{\"@type\":\"https://schema.metadatacenter.org/core/ValueConstraint\","
+        + "\"@id\":\"" + CONSTRAINT_IRI + "\"}";
+    for (String artifact : List.of(yaml, json, BOUND_YAML, BOUND_JSON)) {
+      String kind = artifact.equals(yaml) || artifact.equals(json) ? "value-constraint" : "field";
+      FakeHttp http = new FakeHttp(200, "{\"canSave\":true,\"isValid\":true}");
+      McpSchema.CallToolResult result = ValidateArtifactTool.create(http).handler()
+          .apply(null, ToolCalls.request("validate_artifact", Map.of("artifact", artifact)));
+      assertFalse(result.isError(), text(result));
+      assertEquals("/artifact-validations/" + kind, http.last().path());
+      assertEquals(artifact, http.last().body());
+      assertEquals(http.responseBody, text(result));
+    }
+  }
+
+  @Test void a_constraint_identifier_cannot_be_sent_to_a_field_endpoint()
+  {
+    String uuid = "10000000-0000-4000-8000-000000000001";
+    for (String id : List.of(CONSTRAINT_IRI, "value-constraints/" + uuid)) {
+      assertEquals("value-constraints/" + uuid, CedarResourceAddress.selector(id));
+      assertEquals(uuid, CedarResourceAddress.pathId(id));
+      FakeHttp http = new FakeHttp(200, "{}");
+      McpSchema.CallToolResult result = invoke(http, "get_field", Map.of("id", id));
+      assertTrue(result.isError(), text(result));
+      assertTrue(text(result).contains("template-fields/<uuid>"), text(result));
+      assertTrue(http.calls.isEmpty());
+    }
+  }
+
+  // Shapes from cedar-test-artifacts/contracts/value-constraints/bound/text.
+  private static final String BOUND_YAML = """
+      type: text-field
+      name: Specimen ID at collection
+      description: Enter the identifier on the collection tube.
+      constraint:
+        id: %s
+        version: 1.2.2
+      id: %s
+      status: draft
+      version: 0.0.1
+      modelVersion: 1.7.0
+      """.formatted(CONSTRAINT_IRI, FIELD_IRI);
+  private static final String BOUND_JSON = """
+      {
+        "@id": "%s",
+        "@type": "https://schema.metadatacenter.org/core/TemplateField",
+        "schema:name": "Specimen ID at collection",
+        "schema:schemaVersion": "1.7.0",
+        "_valueConstraintRef": {"id":"%s", "version":"1.2.2"},
+        "_valueConstraints": {"requiredValue":false, "minLength":6, "maxLength":16, "regex":"^SP-[A-Z0-9]+$"}
+      }
+      """.formatted(FIELD_IRI, CONSTRAINT_IRI);
 
   @Test void create_strips_the_json_ld_identifier_too()
   {
