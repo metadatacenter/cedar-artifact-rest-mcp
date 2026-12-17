@@ -92,11 +92,36 @@ final class CedarRestToolsTest
     String validate = ValidateArtifactTool.create(http).tool().description();
 
     for (String description : List.of(create, update, validate)) {
+      assertTrue(description.contains("datatype: xsd:boolean, value: false"));
+      assertTrue(description.contains("datatype: xsd:duration, value: P1DT2H"));
       assertTrue(description.endsWith(ArtifactCrudTools.INSTANCE_VALUE_VOCABULARY), description);
       assertTrue(description.contains("Custom Properties:\n    color:\n      value: red"), description);
       assertFalse(description.contains("no compact-form spelling"), description);
       assertFalse(description.contains("Omit them"), description);
     }
+  }
+
+  @Test void copying_an_instance_keeps_native_boolean_answers_and_a_typed_blank()
+  {
+    String yaml = "type: instance\nid: " + INSTANCE_IRI + "\nchildren:\n  Frozen:\n"
+        + "    - {datatype: xsd:boolean, value: false}\n"
+        + "    - {datatype: xsd:boolean, value: null}\n"
+        + "    - {datatype: xsd:boolean, value: true}\n";
+    FakeHttp http = new FakeHttp(201, yaml);
+    var yamlResult = invoke(http, "create_instance", Map.of("artifact", yaml));
+    assertFalse(yamlResult.isError(), text(yamlResult));
+    Map<String, Object> expected = new Yaml().load(yaml);
+    expected.remove("id");
+    assertEquals(expected, new Yaml().load(http.write().body()));
+
+    String json = """
+        {"@id":"%s","Frozen":[{"@type":"xsd:boolean","@value":false},
+          {"@type":"xsd:boolean","@value":null},{"@type":"xsd:boolean","@value":true}]}
+        """.formatted(INSTANCE_IRI);
+    http = new FakeHttp(201, json);
+    var jsonResult = invoke(http, "create_instance", Map.of("artifact", json));
+    assertFalse(jsonResult.isError(), text(jsonResult));
+    assertEquals(ArtifactCodec.asObjectNode(json).putNull("@id"), ArtifactCodec.asObjectNode(http.write().body()));
   }
 
   @Test void create_sends_the_yaml_unchanged_and_asks_for_yaml_back()

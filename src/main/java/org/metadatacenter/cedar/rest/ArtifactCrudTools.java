@@ -35,6 +35,8 @@ final class ArtifactCrudTools
       "\n\nChild values under 'children:', keyed by the template's child key:\n"
           + "  text, textarea, email, phone   value: Bob\n"
           + "  numeric                        datatype: xsd:int, value: 42\n"
+          + "  boolean                        datatype: xsd:boolean, value: false (true or false unquoted, null for blank)\n"
+          + "  duration                       datatype: xsd:duration, value: P1DT2H\n"
           + "  temporal                       datatype: xsd:date, value: 2026-05-04\n"
           + "  radio, checkbox, list          value: Option A   (one of the field's declared literals)\n"
           + "  controlled term, link, ext-*   id: <IRI>, label: disease   (IRI-valued, not a literal)\n"
