@@ -73,6 +73,8 @@ final class ArtifactCrudTools
       tools.add(updateTool(type, http));
       tools.add(deleteTool(type, http));
     }
+    tools.add(publishValueConstraintTool(http));
+    tools.add(listValueConstraintReferencesTool(http));
     return tools;
   }
 
@@ -177,6 +179,14 @@ final class ArtifactCrudTools
     properties.put("artifact", artifactProperty(type));
     properties.put("format", formatProperty());
 
+    if (type == ArtifactType.FIELD || type == ArtifactType.ELEMENT || type == ArtifactType.TEMPLATE) {
+      properties.put("detach_bindings", Map.of(
+          "type", "boolean",
+          "default", false,
+          "description",
+          "Pass true only when intentionally detaching one or more _valueConstraintRef bindings from a draft "
+              + type.noun + " so the server allows removing them (?detach_bindings=true)."));
+    }
     Map<String, Object> schema = ToolSchemas.object(properties, List.of("id", "artifact"));
 
     McpSchema.Tool tool = McpSchema.Tool.builder("update_" + type.noun, schema)
@@ -224,7 +234,10 @@ final class ArtifactCrudTools
             // JSON on the way back: a successful PUT answers with the folder record of the artifact
             // — its path, permissions and folder — not the artifact, and that record has no YAML
             // form. The stored artifact is re-fetched below in the serialization asked for.
-            response = http.request("PUT", idPath(type, id),
+            boolean detachBindings = (type == ArtifactType.FIELD || type == ArtifactType.ELEMENT
+                || type == ArtifactType.TEMPLATE) && Boolean.TRUE.equals(args.get("detach_bindings"));
+            String putPath = idPath(type, id) + (detachBindings ? "?detach_bindings=true" : "");
+            response = http.request("PUT", putPath,
                 upload.body(), upload.format(), ArtifactFormat.JSON, current.etag());
           } catch (RuntimeException e) {
             return error(e.getMessage());
@@ -335,6 +348,89 @@ final class ArtifactCrudTools
           if (response.isSuccess())
             return success("Deleted " + type.noun + ": " + id);
           return serverError(response);
+        };
+
+    return new RegisteredTool(tool, handler);
+  }
+
+  // ---------------------------------------------------------------- value constraint lifecycle & usage
+
+  private static RegisteredTool publishValueConstraintTool(CedarHttp http)
+  {
+    Map<String, Object> properties = new LinkedHashMap<>();
+    properties.put("id", idProperty(ArtifactType.VALUE_CONSTRAINT));
+    properties.put("version", Map.of(
+        "type", "string",
+        "description", "Semantic version to publish the draft under, e.g. '1.0.0'."));
+    properties.put("format", formatProperty());
+
+    Map<String, Object> schema = ToolSchemas.object(properties, List.of("id", "version"));
+
+    McpSchema.Tool tool = McpSchema.Tool.builder("publish_value_constraint", schema)
+        .title("Publish a draft CEDAR value constraint")
+        .description(
+            "Publishes a draft CEDAR value constraint at the requested semantic version (PATCH "
+                + "/value-constraints/{id}/publication with If-Match). Published revisions are immutable "
+                + "and can be bound by fields. WRITES to the server.")
+        .build();
+
+    BiFunction<McpSyncServerExchange, McpSchema.CallToolRequest, McpSchema.CallToolResult> handler =
+        (exchange, request) -> {
+          Map<String, Object> args = args(request);
+          String id = str(args, "id");
+          if (id == null || id.isBlank())
+            return error("id is required (type/uuid or the value constraint's full @id IRI)");
+          String version = str(args, "version");
+          if (version == null || version.isBlank())
+            return error("version is required (e.g. '1.0.0')");
+          CedarHttp.CedarResponse response;
+          try {
+            CedarHttp.CedarResponse current = readForPrecondition(ArtifactType.VALUE_CONSTRAINT, id, http);
+            if (!current.isSuccess())
+              return serverError(current);
+            String payload = "{\"version\":\"" + version.replace("\\", "\\\\").replace("\"", "\\\"") + "\"}";
+            response = http.request("PATCH", idPath(ArtifactType.VALUE_CONSTRAINT, id) + "/publication",
+                payload, ArtifactFormat.JSON, ArtifactFormat.JSON, current.etag());
+          } catch (RuntimeException e) {
+            return error(e.getMessage());
+          }
+          if (!response.isSuccess())
+            return serverError(response);
+          return refetch(ArtifactType.VALUE_CONSTRAINT, id, http, wanted(args), response);
+        };
+
+    return new RegisteredTool(tool, handler);
+  }
+
+  private static RegisteredTool listValueConstraintReferencesTool(CedarHttp http)
+  {
+    Map<String, Object> properties = new LinkedHashMap<>();
+    properties.put("id", idProperty(ArtifactType.VALUE_CONSTRAINT));
+
+    Map<String, Object> schema = ToolSchemas.object(properties, List.of("id"));
+
+    McpSchema.Tool tool = McpSchema.Tool.builder("list_value_constraint_references", schema)
+        .title("List saved schemas referencing a value constraint")
+        .description(
+            "Returns the permission-scoped list of saved fields, elements, templates and value constraints "
+                + "referencing this value-constraint revision (GET /value-constraints/{id}/references), "
+                + "including totalCount and restrictedCount for unreadable dependents.")
+        .build();
+
+    BiFunction<McpSyncServerExchange, McpSchema.CallToolRequest, McpSchema.CallToolResult> handler =
+        (exchange, request) -> {
+          Map<String, Object> args = args(request);
+          String id = str(args, "id");
+          if (id == null || id.isBlank())
+            return error("id is required (type/uuid or the value constraint's full @id IRI)");
+          CedarHttp.CedarResponse response;
+          try {
+            response = http.request("GET", idPath(ArtifactType.VALUE_CONSTRAINT, id) + "/references",
+                null, null, ArtifactFormat.JSON);
+          } catch (RuntimeException e) {
+            return error(e.getMessage());
+          }
+          return response.isSuccess() ? success(response.body()) : serverError(response);
         };
 
     return new RegisteredTool(tool, handler);

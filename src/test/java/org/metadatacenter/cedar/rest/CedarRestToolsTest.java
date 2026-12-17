@@ -74,13 +74,15 @@ final class CedarRestToolsTest
     Call first() { return calls.get(0); }
   }
 
-  @Test void registers_twenty_crud_tools_plus_validate()
+  @Test void registers_twenty_two_artifact_tools_plus_validate()
   {
     var names = ArtifactCrudTools.all(new FakeHttp(200, "{}")).stream().map(rt -> rt.tool().name()).toList();
-    assertEquals(20, names.size(), "4 ops x 5 types; got " + names);
+    assertEquals(22, names.size(), "4 ops x 5 types + publish/references; got " + names);
     for (String op : List.of("get", "create", "update", "delete"))
       for (String noun : List.of("template", "element", "field", "instance", "value_constraint"))
         assertTrue(names.contains(op + "_" + noun), "missing " + op + "_" + noun + "; got " + names);
+    assertTrue(names.contains("publish_value_constraint"));
+    assertTrue(names.contains("list_value_constraint_references"));
     assertEquals("validate_artifact", ValidateArtifactTool.create(new FakeHttp(200, "{}")).tool().name());
   }
 
@@ -700,6 +702,54 @@ final class CedarRestToolsTest
     assertEquals("/template-instances", http.last().path());
     assertEquals(SPARSE_INSTANCE_YAML, http.last().body(), "the YAML travels unaltered");
     assertEquals(ArtifactFormat.YAML, http.last().bodyFormat());
+  }
+
+  @Test void publish_value_constraint_fetches_etag_and_patches_publication()
+  {
+    String vcId = "https://repo.metadatacenter.org/value-constraints/11111111-1111-4111-8111-111111111111";
+    FakeHttp http = new FakeHttp(200, "type: value-constraint\nstatus: bibo:published\n");
+
+    McpSchema.CallToolResult result = invoke(http, "publish_value_constraint",
+        Map.of("id", vcId, "version", "1.0.0"));
+
+    assertFalse(result.isError(), text(result));
+    assertEquals(3, http.calls.size());
+    assertEquals("GET", http.first().method());
+    assertEquals("PATCH", http.write().method());
+    assertTrue(http.write().path().endsWith("/publication"), http.write().path());
+    assertEquals(ETAG, http.write().ifMatch());
+    assertEquals("{\"version\":\"1.0.0\"}", http.write().body());
+    assertEquals(ArtifactFormat.JSON, http.write().bodyFormat());
+  }
+
+  @Test void list_value_constraint_references_calls_references_endpoint()
+  {
+    String vcId = "https://repo.metadatacenter.org/value-constraints/11111111-1111-4111-8111-111111111111";
+    String body = "{\"totalCount\":2,\"restrictedCount\":1,\"references\":[{\"@id\":\"https://repo.metadatacenter.org/template-fields/f1\"}]}";
+    FakeHttp http = new FakeHttp(200, body);
+
+    McpSchema.CallToolResult result = invoke(http, "list_value_constraint_references", Map.of("id", vcId));
+
+    assertFalse(result.isError(), text(result));
+    assertEquals(1, http.calls.size());
+    assertEquals("GET", http.last().method());
+    assertTrue(http.last().path().endsWith("/references"), http.last().path());
+    assertEquals(ArtifactFormat.JSON, http.last().accept());
+    assertEquals(body, text(result));
+  }
+
+  @Test void update_field_with_detach_bindings_appends_query_parameter()
+  {
+    String fieldId = "https://repo.metadatacenter.org/template-fields/22222222-2222-4222-8222-222222222222";
+    String yaml = "type: text-field\nname: Detached\n";
+    FakeHttp http = new FakeHttp(200, yaml);
+
+    McpSchema.CallToolResult result = invoke(http, "update_field",
+        Map.of("id", fieldId, "artifact", yaml, "detach_bindings", true));
+
+    assertFalse(result.isError(), text(result));
+    assertEquals("PUT", http.write().method());
+    assertTrue(http.write().path().endsWith("?detach_bindings=true"), http.write().path());
   }
 
   // helpers
