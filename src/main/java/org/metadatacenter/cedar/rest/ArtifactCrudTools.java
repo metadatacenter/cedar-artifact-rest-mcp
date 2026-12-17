@@ -388,7 +388,7 @@ final class ArtifactCrudTools
             CedarHttp.CedarResponse current = readForPrecondition(ArtifactType.VALUE_CONSTRAINT, id, http);
             if (!current.isSuccess())
               return serverError(current);
-            String payload = "{\"version\":\"" + version.replace("\\", "\\\\").replace("\"", "\\\"") + "\"}";
+            String payload = "{\"newVersion\":\"" + version.replace("\\", "\\\\").replace("\"", "\\\"") + "\"}";
             response = http.request("PATCH", idPath(ArtifactType.VALUE_CONSTRAINT, id) + "/publication",
                 payload, ArtifactFormat.JSON, ArtifactFormat.JSON, current.etag());
           } catch (RuntimeException e) {

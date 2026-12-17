@@ -718,7 +718,7 @@ final class CedarRestToolsTest
     assertEquals("PATCH", http.write().method());
     assertTrue(http.write().path().endsWith("/publication"), http.write().path());
     assertEquals(ETAG, http.write().ifMatch());
-    assertEquals("{\"version\":\"1.0.0\"}", http.write().body());
+    assertEquals("{\"newVersion\":\"1.0.0\"}", http.write().body());
     assertEquals(ArtifactFormat.JSON, http.write().bodyFormat());
   }
 
