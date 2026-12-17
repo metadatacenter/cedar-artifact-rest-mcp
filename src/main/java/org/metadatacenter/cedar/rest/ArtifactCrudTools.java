@@ -380,9 +380,9 @@ final class ArtifactCrudTools
     if (type == ArtifactType.VALUE_CONSTRAINT)
       return " Use type: value-constraint with its own name, description, datatype and rules. "
           + "Keep defaults, requiredness and display settings on the field. Definition writes may be disabled.";
-    if (type == ArtifactType.FIELD)
-      return " Bind with constraint: {id: <published revision IRI>, version: <exact version>} "
-          + "instead of inline YAML rules. Keep the field's own name and description.";
+    if (type == ArtifactType.FIELD || type == ArtifactType.ELEMENT || type == ArtifactType.TEMPLATE)
+      return " Bind fields with constraint: {id: <published revision IRI>, version: <exact version>} "
+          + "instead of inline YAML rules. Keep each field's own name and description.";
     return type == ArtifactType.INSTANCE
         ? " A sparse instance is fine — the server completes it against the template its isBasedOn "
             + "names, so pass the lean YAML directly. Do not fill in empty fields: YAML has no way "
