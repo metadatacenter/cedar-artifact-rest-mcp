@@ -25,14 +25,14 @@
     <maven.compiler.target>17</maven.compiler.target>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
-    <mcp-sdk.version>2.1.0</mcp-sdk.version>
+    <mcp-sdk.version>2.2.1</mcp-sdk.version>
     <!--
       jackson-annotations is deliberately not pinned beside databind: databind reaches for the
       annotations release of its own line, and the MCP SDK's Jackson 3 needs JsonFormat.Shape.POJO,
       added in 2.20. Letting annotations follow databind satisfies both, as in cedar-cee-mcp and
       cedar-artifact-mcp.
     -->
-    <jackson-databind.version>2.23.0</jackson-databind.version>
+    <jackson-databind.version>2.23.1</jackson-databind.version>
     <!--
       The version of json-schema-validator the MCP SDK loads at startup. Declared rather than left
       to resolution, which has picked a 1.x release from a transitive dependency before now; the SDK
@@ -145,7 +145,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
-        <version>3.6.1</version>
+        <version>3.7.0</version>
       </plugin>
       <!-- Measures what the unit suites cover and writes target/site/jacoco. The stdio tests start the
            packaged jar in a process of its own, which the agent does not reach. -->
@@ -176,7 +176,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-failsafe-plugin</artifactId>
-        <version>3.6.1</version>
+        <version>3.7.0</version>
         <executions>
           <execution>
             <goals>
