@@ -147,7 +147,8 @@ thrown).
 
 **Conventions.** Supply a type-qualified selector such as `templates/<uuid>` or the artifact's
 full CEDAR `@id` IRI. The client emits `/templates/<uuid>` for canonical UUID identities and keeps
-legacy `.net` or foreign-host identities absolute. URL-encoding is handled for you. Document
+legacy `.net` or foreign-host identities absolute. URL-encoding is handled for you, and an
+identifier holding a control character or a `.` or `..` path segment is refused. Document
 identities remain full IRIs, including when updating through a short selector. Discovery (search,
 folder listing) is **out of scope**: fetch what you can name, or what a `create` just returned.
 
@@ -213,7 +214,13 @@ Set in the MCP client's config (e.g. `~/.claude.json`), never in source or chat:
 
 - `CEDAR_API_KEY` — required for any live call (bare or `apiKey `-prefixed).
 - `CEDAR_BASE_URL` — defaults to production (`https://resource.metadatacenter.org`); point it at a
-  local CEDAR stack for development.
+  local CEDAR stack for development. It must be an absolute `http` or `https` URL without user
+  information, a query or a fragment.
+
+Every request goes only to the scheme and authority of `CEDAR_BASE_URL`. A redirect is reported
+as an error and never followed, so the key cannot travel to another origin. A whole exchange must
+finish within 60 seconds, and a response body over 32 MiB is abandoned unread. The key is removed
+from every error message and error body before the caller sees it.
 
 ## Build
 

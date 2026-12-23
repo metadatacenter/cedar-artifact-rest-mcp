@@ -7,9 +7,11 @@ import io.modelcontextprotocol.server.McpSyncServerExchange;
 import io.modelcontextprotocol.server.transport.StdioServerTransportProvider;
 import io.modelcontextprotocol.spec.McpSchema;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 
 /**
  * MCP server that manages CEDAR artifacts through the CEDAR resource-server REST API. The I/O
@@ -58,14 +60,10 @@ public final class CedarRestMcpServer
 
     var spec = McpServer.sync(new StdioServerTransportProvider(McpJsonDefaults.getMapper()))
         .serverInfo(SERVER_NAME, SERVER_VERSION)
-        .capabilities(McpSchema.ServerCapabilities.builder().tools(true).build())
-        .toolCall(pingTool(), CedarRestMcpServer::pingHandler);
+        .capabilities(McpSchema.ServerCapabilities.builder().tools(true).build());
 
-    for (ArtifactCrudTools.RegisteredTool registered : ArtifactCrudTools.all(http))
+    for (ArtifactCrudTools.RegisteredTool registered : tools(http, config::redact))
       spec.toolCall(registered.tool(), registered.handler());
-
-    ArtifactCrudTools.RegisteredTool validate = ValidateArtifactTool.create(http);
-    spec.toolCall(validate.tool(), validate.handler());
 
     McpSyncServer server = spec.build();
 
@@ -73,6 +71,19 @@ public final class CedarRestMcpServer
     // is interrupted (typically when the parent process closes stdin).
     Runtime.getRuntime().addShutdownHook(new Thread(server::close));
     Thread.currentThread().join();
+  }
+
+  /**
+   * Every tool the server registers, each handler guarded by {@link ToolGuard} so an unexpected
+   * failure answers as an error result with the API key removed.
+   */
+  static List<ArtifactCrudTools.RegisteredTool> tools(CedarHttp http, UnaryOperator<String> redact)
+  {
+    List<ArtifactCrudTools.RegisteredTool> tools = new ArrayList<>();
+    tools.add(new ArtifactCrudTools.RegisteredTool(pingTool(), CedarRestMcpServer::pingHandler));
+    tools.addAll(ArtifactCrudTools.all(http));
+    tools.add(ValidateArtifactTool.create(http));
+    return ToolGuard.guard(tools, redact);
   }
 
   // ---------------------------------------------------------------- ping

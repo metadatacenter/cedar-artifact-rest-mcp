@@ -1,9 +1,11 @@
 package org.metadatacenter.cedar.rest;
 
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import io.modelcontextprotocol.server.McpSyncServerExchange;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.jspecify.annotations.Nullable;
 
+import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -388,7 +390,8 @@ final class ArtifactCrudTools
             CedarHttp.CedarResponse current = readForPrecondition(ArtifactType.VALUE_CONSTRAINT, id, http);
             if (!current.isSuccess())
               return serverError(current);
-            String payload = "{\"newVersion\":\"" + version.replace("\\", "\\\\").replace("\"", "\\\"") + "\"}";
+            String payload = ArtifactCodec.compactJson(
+                JsonNodeFactory.instance.objectNode().put("newVersion", version));
             response = http.request("PATCH", idPath(ArtifactType.VALUE_CONSTRAINT, id) + "/publication",
                 payload, ArtifactFormat.JSON, ArtifactFormat.JSON, current.etag());
           } catch (RuntimeException e) {
@@ -585,10 +588,36 @@ final class ArtifactCrudTools
 
   private static String idPath(ArtifactType type, String id)
   {
+    requireAddressable(type, id);
     String selector = CedarResourceAddress.selector(id);
     if (!selector.contains("://") && selector.contains("/") && !selector.startsWith(type.pathSegment + "/"))
       throw new IllegalArgumentException("Expected a " + type.pathSegment + "/<uuid> selector");
     return "/" + type.pathSegment + "/" + URLEncoder.encode(CedarResourceAddress.pathId(id), StandardCharsets.UTF_8);
+  }
+
+  /**
+   * Refuses an identifier no artifact carries and a path could misread: one holding a control
+   * character, or a {@code .} or {@code ..} segment, as written or once percent-decoded. The
+   * identifier is percent-encoded into a single path segment, but a lone {@code ..} survives that
+   * encoding and would climb out of the collection, and a server or proxy that decodes
+   * {@code %2F} before resolving the path would see the segments inside it.
+   */
+  private static void requireAddressable(ArtifactType type, String id)
+  {
+    String hint = "; pass a " + type.pathSegment + "/<uuid> selector or the artifact's full @id IRI";
+    for (int i = 0; i < id.length(); i++)
+      if (Character.isISOControl(id.charAt(i)))
+        throw new IllegalArgumentException("the id holds a control character" + hint);
+    String decoded;
+    try {
+      decoded = URLDecoder.decode(id.replace("+", "%2B"), StandardCharsets.UTF_8);
+    } catch (IllegalArgumentException e) {
+      decoded = id;
+    }
+    for (String form : List.of(id, decoded))
+      for (String segment : form.split("[/\\\\]", -1))
+        if (segment.equals(".") || segment.equals(".."))
+          throw new IllegalArgumentException("the id holds a '" + segment + "' path segment" + hint);
   }
 
   /**
@@ -622,10 +651,11 @@ final class ArtifactCrudTools
         .build();
   }
 
-  private static McpSchema.CallToolResult error(@Nullable String message)
+  static McpSchema.CallToolResult error(@Nullable String message)
   {
     return McpSchema.CallToolResult.builder()
-        .content(List.of(McpSchema.TextContent.builder(message).build()))
+        .content(List.of(McpSchema.TextContent.builder(
+            message == null || message.isBlank() ? "the request failed" : message).build()))
         .isError(true)
         .build();
   }

@@ -89,9 +89,6 @@ final class ValidateArtifactTool
 
   private static McpSchema.CallToolResult error(@Nullable String message)
   {
-    return McpSchema.CallToolResult.builder()
-        .content(List.of(McpSchema.TextContent.builder(message).build()))
-        .isError(true)
-        .build();
+    return ArtifactCrudTools.error(message);
   }
 }

@@ -91,6 +91,73 @@ final class EndToEndStdioIT
     }
   }
 
+  /**
+   * Hostile calls over the real transport: an identifier that climbs out of its collection,
+   * arguments of the wrong shape or missing, a YAML alias bomb, deeply nested JSON and an unknown
+   * tool. Each must be answered, as an error result or a protocol error, and the server must still
+   * answer ping afterwards. No key is set and the base URL names a closed port, so nothing leaves
+   * the machine.
+   */
+  @Test void hostile_calls_are_answered_and_the_server_keeps_serving() throws Exception
+  {
+    Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+    ProcessBuilder builder = new ProcessBuilder(java.toString(), "-jar", locateShadedJar().toString())
+        .redirectErrorStream(false);
+    builder.environment().remove("CEDAR_API_KEY");
+    builder.environment().put("CEDAR_BASE_URL", "http://127.0.0.1:1");
+    Process server = builder.start();
+    StringBuilder stderr = drainStderr(server);
+    BufferedReader stdout = new BufferedReader(
+        new InputStreamReader(server.getInputStream(), StandardCharsets.UTF_8));
+
+    StringBuilder bomb = new StringBuilder("type: template\na: &a [x,x,x,x,x,x,x,x,x]\n");
+    for (char name = 'b', previous = 'a'; name <= 'i'; previous = name, name++)
+      bomb.append(name).append(": &").append(name).append(" [*").append(previous).append(",*").append(previous)
+          .append(",*").append(previous).append(",*").append(previous).append(",*").append(previous)
+          .append(",*").append(previous).append(",*").append(previous).append(",*").append(previous).append("]\n");
+    String deepJson = "{\"a\":".repeat(20_000) + "1" + "}".repeat(20_000);
+
+    List<String> calls = List.of(
+        "{\"name\":\"get_template\",\"arguments\":{\"id\":\"..\"}}",
+        "{\"name\":\"delete_template\",\"arguments\":{\"id\":\"templates/../../users\"}}",
+        "{\"name\":\"get_template\",\"arguments\":{\"id\":{\"nested\":[1,2,3]}}}",
+        "{\"name\":\"get_template\",\"arguments\":{}}",
+        "{\"name\":\"get_template\"}",
+        "{\"name\":\"create_template\",\"arguments\":{\"artifact\":" + jackson.writeValueAsString(bomb.toString()) + "}}",
+        "{\"name\":\"validate_artifact\",\"arguments\":{\"artifact\":" + jackson.writeValueAsString(deepJson) + "}}",
+        "{\"name\":\"publish_value_constraint\",\"arguments\":{\"id\":\"value-constraints/x\",\"version\":7}}",
+        "{\"name\":\"no_such_tool\",\"arguments\":{}}");
+
+    try (Writer stdin = new OutputStreamWriter(server.getOutputStream(), StandardCharsets.UTF_8)) {
+      send(stdin, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":"
+          + "{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},"
+          + "\"clientInfo\":{\"name\":\"e2e\",\"version\":\"0\"}}}");
+      assertEquals(1, readResponse(stdout, stderr).path("id").asInt());
+      send(stdin, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
+
+      int id = 10;
+      for (String params : calls) {
+        send(stdin, "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":\"tools/call\",\"params\":" + params + "}");
+        JsonNode answer = readResponse(stdout, stderr);
+        assertEquals(id, answer.path("id").asInt(), answer.toString());
+        boolean refused = answer.has("error") || answer.path("result").path("isError").asBoolean(false);
+        assertTrue(refused, "a hostile call was not refused: " + params + " -> " + answer);
+        assertFalse(answer.toString().contains("\\tat "), "a stack trace reached the client: " + answer);
+        id++;
+      }
+
+      send(stdin, "{\"jsonrpc\":\"2.0\",\"id\":99,\"method\":\"tools/call\",\"params\":"
+          + "{\"name\":\"ping\",\"arguments\":{\"message\":\"still here\"}}}");
+      JsonNode pinged = readResponse(stdout, stderr);
+      assertEquals(99, pinged.path("id").asInt());
+      assertTrue(pinged.path("result").path("content").get(0).path("text").asText().startsWith("pong: still here"),
+          pinged.toString());
+      assertTrue(server.isAlive(), "the server exited. Captured stderr:\n" + snapshot(stderr));
+    } finally {
+      stop(server);
+    }
+  }
+
   private static Path locateShadedJar() throws IOException
   {
     Path target = Path.of("target").toAbsolutePath();
