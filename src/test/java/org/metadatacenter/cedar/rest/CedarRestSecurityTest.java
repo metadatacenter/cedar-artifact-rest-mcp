@@ -6,6 +6,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -38,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * arguments of every wrong shape. Each tool is driven through {@link CedarRestMcpServer#tools}, the
  * guarded set the server registers.
  */
+@Tag("integration")
 final class CedarRestSecurityTest
 {
   private static final String KEY = "s3cr3t-0123456789abcdef0123456789abcdef";
