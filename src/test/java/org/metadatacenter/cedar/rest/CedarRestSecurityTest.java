@@ -79,6 +79,11 @@ final class CedarRestSecurityTest
       tools.put("get_" + type.noun, Map.of());
       tools.put("update_" + type.noun, Map.of("artifact", "type: " + type.noun + "\nname: Demo\n"));
       tools.put("delete_" + type.noun, Map.of());
+      tools.put("get_" + type.noun + "_details", Map.of());
+      tools.put("get_" + type.noun + "_report", Map.of());
+      if (type != ArtifactType.INSTANCE) {
+        tools.put("get_" + type.noun + "_versions", Map.of());
+      }
     }
     tools.put("publish_value_constraint", Map.of("version", "1.0.0"));
     tools.put("list_value_constraint_references", Map.of());
@@ -86,7 +91,7 @@ final class CedarRestSecurityTest
   }
 
   /** A path tail the tools legitimately append after the identifier segment. */
-  private static final Pattern TAIL = Pattern.compile("(\\?compact=true|\\?detach_bindings=true|/publication|/references)?");
+  private static final Pattern TAIL = Pattern.compile("(\\?compact=true|\\?detach_bindings=true|/publication|/references|/details|/report|/versions)?");
 
   @Test void hostile_ids_never_leave_the_collection_or_the_server()
   {
@@ -131,6 +136,20 @@ final class CedarRestSecurityTest
         McpSchema.CallToolResult result = call(http, tool, args);
         assertTrue(result.isError(), tool + " must refuse " + printable(id) + "; got " + text(result));
         assertTrue(http.calls.isEmpty(), tool + " sent a request for " + printable(id) + ": " + http.calls);
+      }
+  }
+
+
+  @Test void dot_segment_or_control_folder_ids_are_refused_before_any_request()
+  {
+    for (ArtifactType type : ArtifactType.values())
+      for (String folderId : List.of("..", ".", "folders/..", "%2e%2e", "..%2Fusers", "..\\x",
+          "https://repo.metadatacenter.org/folders/../users", "x\r\ny", "x\u0000", "templates/" + UUID)) {
+        CedarRestToolsTest.FakeHttp http = new CedarRestToolsTest.FakeHttp(201, TEMPLATE_YAML);
+        McpSchema.CallToolResult result = call(http, "create_" + type.noun, Map.of(
+            "artifact", TEMPLATE_YAML, "folder_id", folderId));
+        assertTrue(result.isError(), "create_" + type.noun + " must refuse folder_id " + printable(folderId));
+        assertTrue(http.calls.isEmpty(), "create_" + type.noun + " sent request for " + printable(folderId));
       }
   }
 
@@ -398,7 +417,7 @@ final class CedarRestSecurityTest
   {
     CedarRestToolsTest.FakeHttp http = new CedarRestToolsTest.FakeHttp(200, TEMPLATE_YAML);
     List<ArtifactCrudTools.RegisteredTool> tools = CedarRestMcpServer.tools(http, UnaryOperator.identity());
-    assertEquals(24, tools.size());
+    assertEquals(38, tools.size());
     assertTimeoutPreemptively(Duration.ofMinutes(2), () -> {
       for (ArtifactCrudTools.RegisteredTool tool : tools) {
         String name = tool.tool().name();
@@ -532,7 +551,7 @@ final class CedarRestSecurityTest
   private static String collectionOf(String tool)
   {
     for (ArtifactType type : ArtifactType.values())
-      if (tool.endsWith("_" + type.noun) || (type == ArtifactType.VALUE_CONSTRAINT && tool.contains("value_constraint")))
+      if (tool.endsWith("_" + type.noun) || tool.contains("_" + type.noun + "_"))
         return type.pathSegment;
     throw new IllegalArgumentException(tool);
   }

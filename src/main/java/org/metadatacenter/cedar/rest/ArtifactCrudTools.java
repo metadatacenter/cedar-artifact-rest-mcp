@@ -74,6 +74,11 @@ final class ArtifactCrudTools
       tools.add(createTool(type, http));
       tools.add(updateTool(type, http));
       tools.add(deleteTool(type, http));
+      tools.add(detailsTool(type, http));
+      tools.add(reportTool(type, http));
+      if (type != ArtifactType.INSTANCE) {
+        tools.add(versionsTool(type, http));
+      }
     }
     tools.add(publishValueConstraintTool(http));
     tools.add(listValueConstraintReferencesTool(http));
@@ -128,6 +133,7 @@ final class ArtifactCrudTools
   {
     Map<String, Object> properties = new LinkedHashMap<>();
     properties.put("artifact", artifactProperty(type));
+    properties.put("folder_id", folderIdProperty());
     properties.put("format", formatProperty());
 
     Map<String, Object> schema = ToolSchemas.object(properties, List.of("artifact"));
@@ -135,14 +141,15 @@ final class ArtifactCrudTools
     McpSchema.Tool tool = McpSchema.Tool.builder("create_" + type.noun, schema)
         .title("Create a CEDAR " + type.noun + " on the server")
         .description(
-            "Creates a new CEDAR " + type.noun + " on the CEDAR server (it is placed in your home "
-                + "folder). Do not supply an identifier: the server mints the artifact's @id and "
-                + "every child identifier, and any id the artifact carries is dropped before it is "
-                + "sent. The created artifact comes back as compact, read-only YAML, or as "
-                + "JSON only if you pass format: json, carrying the identifiers the server assigned. "
-                + "WRITES to the server. Supply the artifact inline as minimal or expanded YAML; "
-                + "JSON is also accepted. Pass it verbatim, "
-                + "don't reformat." + uploadHint(type) + noHandBuiltJsonLd()
+            "Creates a new CEDAR " + type.noun + " on the CEDAR server (placed in your home "
+                + "folder unless folder_id is supplied). Do not supply a top-level artifact "
+                + "identifier: the server mints the artifact's @id (and any missing child "
+                + "identifiers), and any top-level id the artifact carries is dropped before it is "
+                + "sent; authored child property IRIs travel verbatim in the request. The created "
+                + "artifact comes back as compact, read-only YAML, or as JSON only if you pass "
+                + "format: json, carrying the identifiers the server assigned. WRITES to the "
+                + "server. Supply the artifact inline as minimal or expanded YAML; JSON is also "
+                + "accepted. Pass it verbatim, don't reformat." + uploadHint(type) + noHandBuiltJsonLd()
                 + instanceValueVocabulary(type))
         .build();
 
@@ -158,10 +165,16 @@ final class ArtifactCrudTools
           } catch (RuntimeException e) {
             return error("artifact could not be read as YAML or JSON: " + e.getMessage());
           }
+          String createPath;
+          try {
+            createPath = createPath(type, args);
+          } catch (IllegalArgumentException e) {
+            return error(e.getMessage());
+          }
           ArtifactFormat accept = wanted(args);
           CedarHttp.CedarResponse response;
           try {
-            response = http.request("POST", "/" + type.pathSegment,
+            response = http.request("POST", createPath,
                 upload.body(), upload.format(), accept);
           } catch (RuntimeException e) {
             return error(e.getMessage());
@@ -355,6 +368,89 @@ final class ArtifactCrudTools
     return new RegisteredTool(tool, handler);
   }
 
+
+  // ---------------------------------------------------------------- details, report, versions
+
+  private static RegisteredTool detailsTool(ArtifactType type, CedarHttp http)
+  {
+    Map<String, Object> properties = new LinkedHashMap<>();
+    properties.put("id", idProperty(type));
+
+    Map<String, Object> schema = ToolSchemas.object(properties, List.of("id"));
+
+    McpSchema.Tool tool = McpSchema.Tool.builder("get_" + type.noun + "_details", schema)
+        .title("Fetch details for a CEDAR " + type.noun)
+        .description(
+            "Returns the CEDAR resource-server metadata record for a " + type.noun
+                + " (GET /" + type.pathSegment + "/{id}/details as JSON): ownership, folder path, "
+                + "timestamps, sharing permissions, version/publication metadata, and derived counts. "
+                + "Read-only.")
+        .build();
+
+    BiFunction<McpSyncServerExchange, McpSchema.CallToolRequest, McpSchema.CallToolResult> handler =
+        (exchange, request) -> getSubresource(type, "/details", request, http);
+
+    return new RegisteredTool(tool, handler);
+  }
+
+  private static RegisteredTool reportTool(ArtifactType type, CedarHttp http)
+  {
+    Map<String, Object> properties = new LinkedHashMap<>();
+    properties.put("id", idProperty(type));
+
+    Map<String, Object> schema = ToolSchemas.object(properties, List.of("id"));
+
+    McpSchema.Tool tool = McpSchema.Tool.builder("get_" + type.noun + "_report", schema)
+        .title("Fetch report for a CEDAR " + type.noun)
+        .description(
+            "Returns the CEDAR resource-server report for a " + type.noun
+                + " (GET /" + type.pathSegment + "/{id}/report as JSON), including validation or "
+                + "summary diagnostics computed by the server. Read-only.")
+        .build();
+
+    BiFunction<McpSyncServerExchange, McpSchema.CallToolRequest, McpSchema.CallToolResult> handler =
+        (exchange, request) -> getSubresource(type, "/report", request, http);
+
+    return new RegisteredTool(tool, handler);
+  }
+
+  private static RegisteredTool versionsTool(ArtifactType type, CedarHttp http)
+  {
+    Map<String, Object> properties = new LinkedHashMap<>();
+    properties.put("id", idProperty(type));
+
+    Map<String, Object> schema = ToolSchemas.object(properties, List.of("id"));
+
+    McpSchema.Tool tool = McpSchema.Tool.builder("get_" + type.noun + "_versions", schema)
+        .title("List versions of a CEDAR " + type.noun)
+        .description(
+            "Returns all versions in the version series of a CEDAR " + type.noun
+                + " (GET /" + type.pathSegment + "/{id}/versions as JSON), with each version's "
+                + "identifier, version number, and publication status. Read-only.")
+        .build();
+
+    BiFunction<McpSyncServerExchange, McpSchema.CallToolRequest, McpSchema.CallToolResult> handler =
+        (exchange, request) -> getSubresource(type, "/versions", request, http);
+
+    return new RegisteredTool(tool, handler);
+  }
+
+  private static McpSchema.CallToolResult getSubresource(
+      ArtifactType type, String suffix, McpSchema.CallToolRequest request, CedarHttp http)
+  {
+    Map<String, Object> args = args(request);
+    String id = str(args, "id");
+    if (id == null || id.isBlank())
+      return error("id is required (type/uuid or the artifact's full @id IRI)");
+    CedarHttp.CedarResponse response;
+    try {
+      response = http.request("GET", idPath(type, id) + suffix, null, null, ArtifactFormat.JSON);
+    } catch (RuntimeException e) {
+      return error(e.getMessage());
+    }
+    return response.isSuccess() ? success(response.body()) : serverError(response);
+  }
+
   // ---------------------------------------------------------------- value constraint lifecycle & usage
 
   private static RegisteredTool publishValueConstraintTool(CedarHttp http)
@@ -507,6 +603,48 @@ final class ArtifactCrudTools
   private static String instanceValueVocabulary(ArtifactType type)
   {
     return type == ArtifactType.INSTANCE ? INSTANCE_VALUE_VOCABULARY : "";
+  }
+
+
+  private static Map<String, Object> folderIdProperty()
+  {
+    return Map.of("type", "string", "description",
+        "Optional target folder selector (folders/<uuid>) or full CEDAR folder @id IRI. "
+            + "Omit to place the new artifact in your home folder.");
+  }
+
+  private static String createPath(ArtifactType type, Map<String, Object> args)
+  {
+    if (!args.containsKey("folder_id") || args.get("folder_id") == null)
+      return "/" + type.pathSegment;
+    Object raw = args.get("folder_id");
+    if (!(raw instanceof String folderId))
+      throw new IllegalArgumentException("folder_id must be a string (folders/<uuid> or full folder @id IRI)");
+    if (folderId.isBlank())
+      throw new IllegalArgumentException("folder_id must not be blank when provided");
+    requireAddressableFolder(folderId);
+    String selector = CedarResourceAddress.selector(folderId);
+    if (!selector.contains("://") && selector.contains("/") && !selector.startsWith("folders/"))
+      throw new IllegalArgumentException("Expected a folders/<uuid> selector or full folder @id IRI");
+    return "/" + type.pathSegment + "?folder_id=" + URLEncoder.encode(selector, StandardCharsets.UTF_8);
+  }
+
+  private static void requireAddressableFolder(String folderId)
+  {
+    String hint = "; pass a folders/<uuid> selector or the folder's full @id IRI";
+    for (int i = 0; i < folderId.length(); i++)
+      if (Character.isISOControl(folderId.charAt(i)))
+        throw new IllegalArgumentException("folder_id holds a control character" + hint);
+    String decoded;
+    try {
+      decoded = URLDecoder.decode(folderId.replace("+", "%2B"), StandardCharsets.UTF_8);
+    } catch (IllegalArgumentException e) {
+      decoded = folderId;
+    }
+    for (String form : List.of(folderId, decoded))
+      for (String segment : form.split("[/\\\\]", -1))
+        if (segment.equals(".") || segment.equals(".."))
+          throw new IllegalArgumentException("folder_id holds a '" + segment + "' path segment" + hint);
   }
 
   private static Map<String, Object> idProperty(ArtifactType type)

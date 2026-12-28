@@ -74,10 +74,10 @@ final class CedarRestToolsTest
     Call first() { return calls.get(0); }
   }
 
-  @Test void registers_twenty_two_artifact_tools_plus_validate()
+  @Test void registers_thirty_six_artifact_tools_plus_validate()
   {
     var names = ArtifactCrudTools.all(new FakeHttp(200, "{}")).stream().map(rt -> rt.tool().name()).toList();
-    assertEquals(22, names.size(), "4 ops x 5 types + publish/references; got " + names);
+    assertEquals(36, names.size(), "4 ops x 5 types + publish/references; got " + names);
     for (String op : List.of("get", "create", "update", "delete"))
       for (String noun : List.of("template", "element", "field", "instance", "value_constraint"))
         assertTrue(names.contains(op + "_" + noun), "missing " + op + "_" + noun + "; got " + names);
@@ -750,6 +750,83 @@ final class CedarRestToolsTest
     assertFalse(result.isError(), text(result));
     assertEquals("PUT", http.write().method());
     assertTrue(http.write().path().endsWith("?detach_bindings=true"), http.write().path());
+  }
+
+
+  @Test void create_with_folder_id_appends_encoded_query_param_for_all_types()
+  {
+    String folderIri = "https://repo.metadatacenter.org/folders/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    String folderSelector = "folders/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    for (ArtifactType type : ArtifactType.values()) {
+      FakeHttp http = new FakeHttp(201, "type: " + type.noun + "\nname: Placed\n");
+      McpSchema.CallToolResult result = invoke(http, "create_" + type.noun, Map.of(
+          "artifact", "type: " + type.noun + "\nname: Placed\n",
+          "folder_id", folderIri));
+      assertFalse(result.isError(), type + ": " + text(result));
+      assertEquals("POST", http.write().method());
+      assertEquals("/" + type.pathSegment + "?folder_id=folders%2Faaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+          http.write().path(), type.toString());
+
+      FakeHttp http2 = new FakeHttp(201, "type: " + type.noun + "\nname: Placed\n");
+      McpSchema.CallToolResult result2 = invoke(http2, "create_" + type.noun, Map.of(
+          "artifact", "type: " + type.noun + "\nname: Placed\n",
+          "folder_id", folderSelector));
+      assertFalse(result2.isError(), type + ": " + text(result2));
+      assertEquals("/" + type.pathSegment + "?folder_id=folders%2Faaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+          http2.write().path(), type.toString());
+    }
+  }
+
+  @Test void create_rejects_blank_or_non_folder_folder_id()
+  {
+    FakeHttp http = new FakeHttp(201, "type: template\nname: Demo\n");
+    McpSchema.CallToolResult blank = invoke(http, "create_template", Map.of(
+        "artifact", "type: template\nname: Demo\n", "folder_id", "   "));
+    assertTrue(blank.isError(), text(blank));
+    assertTrue(http.calls.isEmpty());
+
+    McpSchema.CallToolResult wrongType = invoke(http, "create_template", Map.of(
+        "artifact", "type: template\nname: Demo\n",
+        "folder_id", "templates/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"));
+    assertTrue(wrongType.isError(), text(wrongType));
+    assertTrue(http.calls.isEmpty());
+  }
+
+  @Test void details_report_and_versions_tools_hit_expected_read_only_endpoints()
+  {
+    String uuid = "11111111-1111-4111-8111-111111111111";
+    for (ArtifactType type : ArtifactType.values()) {
+      String id = "https://repo.metadatacenter.org/" + type.pathSegment + "/" + uuid;
+
+      FakeHttp detailsHttp = new FakeHttp(200, "{\"@id\":\"" + id + "\"}");
+      McpSchema.CallToolResult d = invoke(detailsHttp, "get_" + type.noun + "_details", Map.of("id", id));
+      assertFalse(d.isError(), text(d));
+      assertEquals(1, detailsHttp.calls.size());
+      assertEquals("GET", detailsHttp.last().method());
+      assertEquals("/" + type.pathSegment + "/" + uuid + "/details", detailsHttp.last().path());
+      assertEquals(ArtifactFormat.JSON, detailsHttp.last().accept());
+
+      FakeHttp reportHttp = new FakeHttp(200, "{\"valid\":true}");
+      McpSchema.CallToolResult r = invoke(reportHttp, "get_" + type.noun + "_report", Map.of("id", id));
+      assertFalse(r.isError(), text(r));
+      assertEquals(1, reportHttp.calls.size());
+      assertEquals("GET", reportHttp.last().method());
+      assertEquals("/" + type.pathSegment + "/" + uuid + "/report", reportHttp.last().path());
+      assertEquals(ArtifactFormat.JSON, reportHttp.last().accept());
+
+      if (type != ArtifactType.INSTANCE) {
+        FakeHttp versionsHttp = new FakeHttp(200, "[{\"version\":\"0.0.1\"}]");
+        McpSchema.CallToolResult v = invoke(versionsHttp, "get_" + type.noun + "_versions", Map.of("id", id));
+        assertFalse(v.isError(), text(v));
+        assertEquals(1, versionsHttp.calls.size());
+        assertEquals("GET", versionsHttp.last().method());
+        assertEquals("/" + type.pathSegment + "/" + uuid + "/versions", versionsHttp.last().path());
+        assertEquals(ArtifactFormat.JSON, versionsHttp.last().accept());
+      } else {
+        assertTrue(ArtifactCrudTools.all(detailsHttp).stream()
+            .noneMatch(rt -> rt.tool().name().equals("get_instance_versions")));
+      }
+    }
   }
 
   // helpers

@@ -159,12 +159,13 @@ artifact as compact, read-only YAML by default. It retains the root ID but omits
 IDs and repository metadata. Fetch with `compact: false` before editing; pass `format: json` for
 JSON-LD.
 
-### `create_{template,element,field,instance,value_constraint}(artifact)`
+### `create_{template,element,field,instance,value_constraint}(artifact, folder_id?)`
 
-Creates a new artifact on the server (`POST /{type}`), placed in your home folder. **Writes to the
-server.** Identity is stripped from the body, so the **server** mints it — the artifact's own IRI,
-its children's, and a property IRI per child — and returns a compact rendering carrying only the
-root ID. A YAML body needs no `version` or `status`; the server defaults them to `0.0.1` and `draft`.
+Creates a new artifact on the server (`POST /{type}` or `POST /{type}?folder_id=...`), placed in
+your home folder unless `folder_id` (`folders/<uuid>` or full folder `@id` IRI) is supplied.
+**Writes to the server.** Top-level identity is stripped from the body so the **server** mints the
+artifact's own `@id` (and any missing child identifiers), while authored child property IRIs travel
+verbatim in the request. Returns a compact rendering carrying only the root ID. A YAML body needs no `version` or `status`; the server defaults them to `0.0.1` and `draft`.
 A JSON body must carry both (see DESIGN.md). A sparse instance is completed by the server, so lean
 YAML is all a caller has to write.
 
@@ -180,6 +181,20 @@ record rather than the artifact. The returned YAML is compact and read-only; fet
 
 Permanently deletes an artifact by IRI (`DELETE /{type}/{id}`). **Destructive and irreversible** —
 confirm with the user before calling. Returns a confirmation on success.
+
+### `get_{template,element,field,instance,value_constraint}_details(id)`
+
+Returns the resource-server metadata record (`GET /{type}/{id}/details`, JSON): folder path,
+ownership, permissions, timestamps, publication state, and counts. Read-only.
+
+### `get_{template,element,field,instance,value_constraint}_report(id)`
+
+Returns the resource-server report (`GET /{type}/{id}/report`, JSON) for the artifact. Read-only.
+
+### `get_{template,element,field,value_constraint}_versions(id)`
+
+Lists all versions in the artifact's version series (`GET /{type}/{id}/versions`, JSON). Available
+for the four versioned schema artifact kinds (not instances). Read-only.
 
 ### `validate_artifact(artifact)`
 

@@ -73,8 +73,9 @@ The null is therefore request-only, and a symptom of that schema rather than a d
 No stored artifact carries it and nothing reads one back. It is long-standing and not something to
 fix in passing; do not copy the shape anywhere it would outlive a request.
 
-Nested children are sent exactly as the artifact carries them. The server replaces them regardless:
-a non-verbatim write mints a child identifier and a property IRI for every child, whatever arrived.
+Nested children are sent exactly as the artifact carries them. Child `@id`s are minted on create,
+while authored child property IRIs (from `cedar-artifact-mcp` or caller YAML) travel verbatim in the
+request.
 
 ## Principle 5 — Errors are content
 
