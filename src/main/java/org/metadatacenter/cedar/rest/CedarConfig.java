@@ -18,30 +18,33 @@ import java.net.URI;
  */
 public final class CedarConfig
 {
-  private static final String DEFAULT_BASE_URL = "https://resource.metadatacenter.org";
+  private static final String PRODUCTION_HOST = "resource.metadatacenter.org";
+  private static final String DEFAULT_BASE_URL = "https://" + PRODUCTION_HOST;
   private static final String KEY_PREFIX = "apiKey ";
   static final String REDACTED = "[REDACTED]";
 
   private final String baseUrl;
+  private final boolean defaultBase;
   private final String apiKey;
 
-  CedarConfig(String baseUrl, String apiKey)
+  CedarConfig(@Nullable String base, @Nullable String key)
   {
-    this.baseUrl = baseUrl;
-    this.apiKey = apiKey;
+    if (base == null || base.isBlank()) {
+      defaultBase = true;
+      baseUrl = DEFAULT_BASE_URL;
+    } else {
+      defaultBase = false;
+      base = base.trim();
+      while (base.endsWith("/"))
+        base = base.substring(0, base.length() - 1);
+      baseUrl = base;
+    }
+    this.apiKey = key == null ? "" : key.trim();
   }
 
   public static CedarConfig fromEnv()
   {
-    String base = System.getenv("CEDAR_BASE_URL");
-    if (base == null || base.isBlank())
-      base = DEFAULT_BASE_URL;
-    base = base.trim();
-    while (base.endsWith("/"))
-      base = base.substring(0, base.length() - 1);
-
-    String key = System.getenv("CEDAR_API_KEY");
-    return new CedarConfig(base, key == null ? "" : key.trim());
+    return new CedarConfig(System.getenv("CEDAR_BASE_URL"), System.getenv("CEDAR_API_KEY"));
   }
 
   public String baseUrl() { return baseUrl; }
@@ -66,6 +69,25 @@ public final class CedarConfig
         || uri.getRawQuery() != null || uri.getRawFragment() != null)
       return null;
     return uri;
+  }
+
+  /** Only display a parsed server origin. A raw URI authority can contain arbitrary text. */
+  String targetDescription()
+  {
+    URI uri = baseUri();
+    if (uri == null || uri.getHost() == null || uri.getHost().contains("%")
+        || uri.getRawAuthority().endsWith(":") || uri.getPort() == 0 || uri.getPort() > 65535)
+      return "invalid CEDAR_BASE_URL (explicit)";
+
+    String host = uri.getHost();
+    boolean https = "https".equalsIgnoreCase(uri.getScheme());
+    int port = uri.getPort() == -1 ? (https ? 443 : 80) : uri.getPort();
+    String origin = (https ? "https://" : "http://") + host + ":" + port;
+    String source = defaultBase ? "default production, CEDAR_BASE_URL unset or blank" : "explicit CEDAR_BASE_URL";
+    if (!defaultBase && (PRODUCTION_HOST.equalsIgnoreCase(host) || (PRODUCTION_HOST + ".").equalsIgnoreCase(host)))
+      source += ", production host";
+    String path = uri.getRawPath().isEmpty() ? "" : ", non-root base path hidden";
+    return redact(origin + " (" + source + path + ")");
   }
 
   public boolean hasApiKey() { return !apiKey.isBlank(); }
@@ -109,9 +131,9 @@ public final class CedarConfig
     return text.replace(secret, REDACTED);
   }
 
-  /** Names the base URL and whether a key is set, never the key itself. */
+  /** Only the safe target and whether a key is set. */
   @Override public String toString()
   {
-    return "CedarConfig[baseUrl=" + baseUrl + ", apiKey=" + (hasApiKey() ? REDACTED : "unset") + "]";
+    return "CedarConfig[target=" + targetDescription() + ", apiKey=" + (hasApiKey() ? REDACTED : "unset") + "]";
   }
 }
