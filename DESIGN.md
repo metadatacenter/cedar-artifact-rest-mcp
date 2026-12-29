@@ -96,6 +96,15 @@ No session state — every call carries its IRIs and artifact. The base URL (`CE
 API key (`CEDAR_API_KEY`) come from the environment (set in the MCP client's config); the key is
 never logged or echoed, only placed in the `Authorization` header.
 
+Before a write, use `ping` to check the running process's destination. It reads the same startup
+`CedarConfig` as the HTTP transport. An unset or blank base selects production. An explicit
+URL keeps its own label even when it names the production host. Ping displays only the parsed
+scheme, host and effective port, flags a hidden non-root path and reports invalid input without
+reproducing it. The key redactor covers the entire reply, including the echo.
+
+Ping makes no network calls and needs no key. It cannot verify the deployment behind an origin.
+Restart the client after changing its configuration or rebuilding the jar, then check again.
+
 ## Principle 8 — The HTTP boundary is a seam
 
 All network I/O goes through the `CedarHttp` interface. The production implementation

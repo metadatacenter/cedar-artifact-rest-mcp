@@ -21,6 +21,10 @@ which it translates into REST MCP tool calls against a live CEDAR server. This M
 [`cedar-artifact-mcp`](../cedar-artifact-mcp), then hand it here to validate, save, fetch, update,
 or remove it.
 
+**Before writing**, call [`ping`](#pingmessage) with a short message such as `check`. Confirm that
+the running process points at the intended CEDAR server. An unset or blank base URL selects
+**production**.
+
 Artifacts travel as YAML. The CEDAR server reads and writes both YAML and JSON, so a body goes to
 it exactly as the caller wrote it and a response comes back in the serialization the caller asked
 for — YAML unless they pass `format: json`. Nothing is converted along the way, which is why the
@@ -262,8 +266,23 @@ JSON for a form that needs the effective rules.
 
 ### `ping(message)`
 
-Echoes `message` back, confirming the MCP server is reachable. Does **not** contact the CEDAR
-server (needs no API key) — a pure liveness check.
+Echoes the message and reports the running MCP build and the resource server configured at
+startup. For example, a test server behind a path prefix might give this reply.
+
+```text
+pong: check (cedar-artifact-rest-mcp 1.0.3) CEDAR target: https://sandbox.example:9443 (explicit CEDAR_BASE_URL, non-root base path hidden)
+```
+
+The target shows the scheme, host and effective port (80 for HTTP or 443 for HTTPS if omitted).
+It distinguishes the production default from an explicit URL and flags the production host even
+when set explicitly. If a base path is hidden, check it privately in the client configuration.
+Multiple deployments can share an origin. An invalid URL is reported without showing its value.
+The configured API key is redacted even in the echo. Keep secrets out of the message.
+
+Ping needs no key and makes no network requests or DNS lookups. It confirms the MCP is running
+but cannot verify the deployment, connectivity or permissions. If the target is invalid,
+unexpected or missing from the reply, stop before writing. Check the configuration and jar,
+restart the MCP client to spawn a new process, then ping again.
 
 ## Configuration
 
@@ -281,9 +300,14 @@ Set in the MCP client's config (e.g. `~/.claude.json`), never in source or chat:
 ```
 
 - `CEDAR_API_KEY` — required for any live call (bare or `apiKey `-prefixed).
-- `CEDAR_BASE_URL` — defaults to production (`https://resource.metadatacenter.org`); point it at a
-  local CEDAR stack for development. It must be an absolute `http` or `https` URL without user
-  information, a query or a fragment.
+- `CEDAR_BASE_URL` — defaults to production (`https://resource.metadatacenter.org`) when unset
+  or blank. Point it at a local CEDAR stack for development. Use an absolute `http` or `https`
+  URL with a host and an optional port from 1 to 65535. Omit user information, queries, fragments
+  and literal `.` or `..` path segments. Ping reports an invalid target if Java cannot parse a
+  server host or if an IPv6 address includes a local interface identifier.
+
+**Restart the MCP client after configuration changes or a jar rebuild.** An existing process
+keeps its startup configuration and build. Run `ping` again before writing.
 
 Every request goes only to the scheme and authority of `CEDAR_BASE_URL`. A redirect is reported
 as an error and never followed, so the key cannot travel to another origin. A whole exchange must
