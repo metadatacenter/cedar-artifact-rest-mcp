@@ -45,6 +45,8 @@ final class EndToEndStdioIT
 {
   private static final Duration PROCESS_TIMEOUT = Duration.ofSeconds(30);
   private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
+  private static final String DEFAULT_TARGET =
+      "https://resource.metadatacenter.org:443 (default production, CEDAR_BASE_URL unset or blank)";
 
   private final ObjectMapper jackson = new ObjectMapper();
 
@@ -56,7 +58,7 @@ final class EndToEndStdioIT
         new InputStreamReader(server.getInputStream(), StandardCharsets.UTF_8));
 
     try (Writer stdin = new OutputStreamWriter(server.getOutputStream(), StandardCharsets.UTF_8)) {
-      initialize(stdin, stdout, stderr);
+      String version = initialize(stdin, stdout, stderr);
 
       send(stdin, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}");
       JsonNode listed = readResponse(stdout, stderr);
@@ -64,6 +66,17 @@ final class EndToEndStdioIT
       List<String> names = new ArrayList<>();
       listed.path("result").path("tools").forEach(tool -> {
         names.add(tool.path("name").asText());
+        if ("ping".equals(tool.path("name").asText())) {
+          JsonNode schema = tool.path("inputSchema");
+          assertEquals("object", schema.path("type").asText());
+          assertEquals(1, schema.path("properties").size());
+          assertEquals("string", schema.at("/properties/message/type").asText());
+          assertEquals(jackson.valueToTree(List.of("message")), schema.path("required"));
+          assertFalse(schema.path("additionalProperties").asBoolean(true));
+          String help = tool.path("description").asText();
+          for (String phrase : List.of("Before writes", "CEDAR_BASE_URL", "production", "no network", "Restart"))
+            assertTrue(help.contains(phrase), help);
+        }
         if ("search_resources".equals(tool.path("name").asText())) {
           assertTrue(tool.at("/annotations/readOnlyHint").asBoolean());
           JsonNode schema = tool.path("inputSchema");
@@ -96,14 +109,53 @@ final class EndToEndStdioIT
       }
       assertEquals(39, names.size(), "unexpected registered tools: " + names);
 
-      send(stdin, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":"
-          + "{\"name\":\"ping\",\"arguments\":{\"message\":\"it\"}}}");
-      JsonNode pinged = readResponse(stdout, stderr);
-      assertEquals(3, pinged.path("id").asInt());
-      assertFalse(pinged.path("result").path("isError").asBoolean(true), pinged.toString());
-      assertTrue(pinged.path("result").path("content").get(0).path("text").asText()
-              .startsWith("pong: it (cedar-artifact-rest-mcp "),
-          "ping should identify the running server build; got " + pinged);
+      assertEquals("pong: it (cedar-artifact-rest-mcp " + version + ") CEDAR target: "
+          + "http://127.0.0.1:1 (explicit CEDAR_BASE_URL)", ping(stdin, stdout, stderr, 3, "it"));
+    } finally {
+      stop(server);
+    }
+  }
+
+  @Test void the_running_jar_keeps_its_target_until_the_client_respawns_it() throws Exception
+  {
+    ProcessBuilder client = jarProcess();
+    client.environment().remove("CEDAR_BASE_URL");
+    Process server = client.start();
+    StringBuilder stderr = drainStderr(server);
+    try (Writer stdin = server.outputWriter(StandardCharsets.UTF_8);
+         BufferedReader stdout = server.inputReader(StandardCharsets.UTF_8)) {
+      String version = initialize(stdin, stdout, stderr);
+      String expected = "pong: check (cedar-artifact-rest-mcp " + version + ") CEDAR target: " + DEFAULT_TARGET;
+      assertEquals(expected, ping(stdin, stdout, stderr, 2, "check"));
+      client.environment().put("CEDAR_BASE_URL", " https://sandbox.example:9443/private/// ");
+      assertEquals(expected, ping(stdin, stdout, stderr, 3, "check"));
+    } finally {
+      stop(server);
+    }
+    assertStartupTarget(client, "https://sandbox.example:9443 (explicit CEDAR_BASE_URL, non-root base path hidden)");
+  }
+
+  @Test void blank_explicit_production_and_invalid_urls_are_distinct_without_a_key() throws Exception
+  {
+    ProcessBuilder client = jarProcess();
+    client.environment().put("CEDAR_BASE_URL", " \t ");
+    assertStartupTarget(client, DEFAULT_TARGET);
+    client.environment().put("CEDAR_BASE_URL", "https://resource.metadatacenter.org/");
+    assertStartupTarget(client, "https://resource.metadatacenter.org:443 (explicit CEDAR_BASE_URL, production host)");
+    client.environment().put("CEDAR_BASE_URL", "https://private:user@host.example/tenant?token=private#fragment");
+    assertStartupTarget(client, "invalid CEDAR_BASE_URL (explicit)");
+  }
+
+  private void assertStartupTarget(ProcessBuilder client, String target) throws Exception
+  {
+    Process server = client.start();
+    StringBuilder stderr = drainStderr(server);
+    try (Writer stdin = server.outputWriter(StandardCharsets.UTF_8);
+         BufferedReader stdout = server.inputReader(StandardCharsets.UTF_8)) {
+      String version = initialize(stdin, stdout, stderr);
+      assertEquals("pong: check (cedar-artifact-rest-mcp " + version + ") CEDAR target: " + target,
+          ping(stdin, stdout, stderr, 2, "check"));
+      assertFalse(snapshot(stderr).contains("private"));
     } finally {
       stop(server);
     }
@@ -128,13 +180,18 @@ final class EndToEndStdioIT
     stub.start();
     try {
       ProcessBuilder builder = jarProcess();
-      builder.environment().put("CEDAR_BASE_URL", "http://127.0.0.1:" + stub.getAddress().getPort() + "/api/");
-      builder.environment().put("CEDAR_API_KEY", "stdio-test-only");
+      String origin = "http://127.0.0.1:" + stub.getAddress().getPort();
+      builder.environment().put("CEDAR_BASE_URL", origin + "/api/");
+      builder.environment().put("CEDAR_API_KEY", "apiKey stdio-test-only");
       Process server = builder.start();
       StringBuilder stderr = drainStderr(server);
       try (Writer stdin = new OutputStreamWriter(server.getOutputStream(), StandardCharsets.UTF_8);
            BufferedReader stdout = new BufferedReader(new InputStreamReader(server.getInputStream(), StandardCharsets.UTF_8))) {
-        initialize(stdin, stdout, stderr);
+        String version = initialize(stdin, stdout, stderr);
+        assertEquals("pong: [REDACTED] apiKey [REDACTED] (cedar-artifact-rest-mcp " + version
+                + ") CEDAR target: " + origin + " (explicit CEDAR_BASE_URL, non-root base path hidden)",
+            ping(stdin, stdout, stderr, 10, "stdio-test-only apiKey stdio-test-only"));
+        assertTrue(requests.isEmpty(), "ping contacted the resource server");
         String conflict = search(stdin, stdout, stderr, 2, Map.of("value_count", 2, "max_values", 3), true);
         assertTrue(conflict.contains("value_count"), conflict);
         assertTrue(requests.isEmpty());
@@ -214,7 +271,7 @@ final class EndToEndStdioIT
     }
   }
 
-  private void initialize(Writer stdin, BufferedReader stdout, StringBuilder stderr) throws Exception
+  private String initialize(Writer stdin, BufferedReader stdout, StringBuilder stderr) throws Exception
   {
     send(stdin, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":"
         + "{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},"
@@ -224,6 +281,22 @@ final class EndToEndStdioIT
     assertEquals("cedar-artifact-rest-mcp",
         initialized.path("result").path("serverInfo").path("name").asText());
     send(stdin, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}");
+    String version = initialized.at("/result/serverInfo/version").asText();
+    assertFalse(version.isBlank() || version.equals("unknown"));
+    return version;
+  }
+
+  private String ping(Writer stdin, BufferedReader stdout, StringBuilder stderr, int id, String message)
+      throws Exception
+  {
+    send(stdin, jackson.writeValueAsString(Map.of("jsonrpc", "2.0", "id", id, "method", "tools/call",
+        "params", Map.of("name", "ping", "arguments", Map.of("message", message)))));
+    JsonNode answer = readResponse(stdout, stderr);
+    assertEquals(id, answer.path("id").asInt());
+    assertFalse(answer.at("/result/isError").asBoolean(true));
+    assertFalse(answer.toString().contains("stdio-test-only"));
+    assertFalse(answer.toString().contains("private"));
+    return answer.at("/result/content/0/text").asText();
   }
 
   private String search(Writer stdin, BufferedReader stdout, StringBuilder stderr, int id,
@@ -242,7 +315,7 @@ final class EndToEndStdioIT
     Path java = Path.of(System.getProperty("java.home"), "bin", "java");
     ProcessBuilder builder = new ProcessBuilder(java.toString(), "-jar", locateShadedJar().toString())
         .redirectErrorStream(false);
-    builder.environment().remove("CEDAR_API_KEY");
+    builder.environment().clear();
     builder.environment().put("CEDAR_BASE_URL", "http://127.0.0.1:1");
     return builder;
   }
