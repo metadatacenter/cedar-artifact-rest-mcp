@@ -74,6 +74,7 @@ final class EndToEndStdioIT
               "missing " + verb + "_" + noun + "; got " + names);
       assertTrue(names.contains("publish_value_constraint"), "missing publish_value_constraint; got " + names);
       assertTrue(names.contains("list_value_constraint_references"), "missing list_value_constraint_references; got " + names);
+      assertTrue(names.contains("search_resources"), "missing search_resources; got " + names);
       assertTrue(names.contains("validate_artifact"), "missing validate_artifact; got " + names);
       assertTrue(names.contains("ping"), "missing ping; got " + names);
       for (String noun : List.of("template", "element", "field", "value_constraint", "instance")) {
@@ -82,7 +83,7 @@ final class EndToEndStdioIT
         if (!"instance".equals(noun))
           assertTrue(names.contains("get_" + noun + "_versions"), "missing get_" + noun + "_versions; got " + names);
       }
-      assertEquals(38, names.size(), "unexpected registered tools: " + names);
+      assertEquals(39, names.size(), "unexpected registered tools: " + names);
 
       send(stdin, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":"
           + "{\"name\":\"ping\",\"arguments\":{\"message\":\"it\"}}}");

@@ -237,6 +237,25 @@ final class CedarRestSecurityTest
     }
   }
 
+  @Test void search_encodes_raw_query_values_once_and_keeps_the_key_in_the_header()
+  {
+    List<String> requests = new CopyOnWriteArrayList<>();
+    HttpServer server = serve(exchange -> {
+      requests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI().toASCIIString()
+          + " " + exchange.getRequestHeaders().getFirst("Accept") + " " + exchange.getRequestBody().readAllBytes().length);
+      respond(exchange, 403, "Denied " + exchange.getRequestHeaders().getFirst("Authorization"));
+    });
+    CedarHttp http = new DefaultCedarHttp(new CedarConfig(baseOf(server) + "/api", KEY));
+    var result = call(http, "search_resources", Map.of(
+        "q", "[pv]=https://example.org/é+水?x=%2F&limit=999#😀 OR [pv]=\"A+B & C\"",
+        "category_id", "http://example.org/a%20b?x=+#c", "limit", 5));
+    assertEquals(List.of("GET /api/search?q=%5Bpv%5D%3Dhttps%3A%2F%2Fexample.org%2F%C3%A9%2B%E6%B0%B4"
+        + "%3Fx%3D%252F%26limit%3D999%23%F0%9F%98%80%20OR%20%5Bpv%5D%3D%22A%2BB%20%26%20C%22"
+        + "&category_id=http%3A%2F%2Fexample.org%2Fa%2520b%3Fx%3D%2B%23c&limit=5 application/json 0"), requests);
+    assertTrue(result.isError());
+    assertEquals("CEDAR returned HTTP 403: Denied apiKey [REDACTED]", text(result));
+  }
+
   @Test void an_error_body_echoing_the_request_headers_is_redacted()
   {
     HttpServer server = serve(exchange -> {
@@ -417,7 +436,7 @@ final class CedarRestSecurityTest
   {
     CedarRestToolsTest.FakeHttp http = new CedarRestToolsTest.FakeHttp(200, TEMPLATE_YAML);
     List<ArtifactCrudTools.RegisteredTool> tools = CedarRestMcpServer.tools(http, UnaryOperator.identity());
-    assertEquals(38, tools.size());
+    assertEquals(39, tools.size());
     assertTimeoutPreemptively(Duration.ofMinutes(2), () -> {
       for (ArtifactCrudTools.RegisteredTool tool : tools) {
         String name = tool.tool().name();
@@ -539,6 +558,10 @@ final class CedarRestSecurityTest
   private static Map<String, Object> validArguments(String tool)
   {
     Map<String, Object> args = new HashMap<>();
+    if (tool.equals("search_resources")) {
+      args.put("q", "[pv]Yes");
+      return args;
+    }
     String collection = tool.equals("ping") || tool.equals("validate_artifact") ? "templates" : collectionOf(tool);
     args.put("id", collection + "/" + UUID);
     args.put("artifact", TEMPLATE_YAML);

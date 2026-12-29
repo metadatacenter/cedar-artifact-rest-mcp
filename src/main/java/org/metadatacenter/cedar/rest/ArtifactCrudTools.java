@@ -558,7 +558,7 @@ final class ArtifactCrudTools
   }
 
   /** A non-2xx as an error result carrying the server's status and body. */
-  private static McpSchema.CallToolResult serverError(CedarHttp.CedarResponse response)
+  static McpSchema.CallToolResult serverError(CedarHttp.CedarResponse response)
   {
     return error("CEDAR returned HTTP " + response.status() + ": " + response.body());
   }
@@ -781,7 +781,7 @@ final class ArtifactCrudTools
     return raw == null ? null : raw.toString();
   }
 
-  private static McpSchema.CallToolResult success(String text)
+  static McpSchema.CallToolResult success(String text)
   {
     return McpSchema.CallToolResult.builder()
         .content(List.of(McpSchema.TextContent.builder(text).build()))
