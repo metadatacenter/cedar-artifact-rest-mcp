@@ -45,6 +45,7 @@ final class CedarRestSecurityTest
   private static final String KEY = "s3cr3t-0123456789abcdef0123456789abcdef";
   private static final String UUID = "d8aaaf17-2044-4e96-b3f8-1ff1c6cc73e6";
   private static final String BASE = "https://resource.example.org";
+  private static final CedarConfig NO_KEY = new CedarConfig(BASE, "");
   private static final String TEMPLATE_YAML = "type: template\nname: Demo\n";
   private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -212,6 +213,23 @@ final class CedarRestSecurityTest
   }
 
   // ---------------------------------------------------------------- the API key
+
+  @Test void ping_redacts_the_echo_and_origin_without_using_the_transport()
+  {
+    var http = new CedarRestToolsTest.FakeHttp(200, "");
+    for (String key : List.of(KEY, "apiKey " + KEY)) {
+      CedarConfig config = new CedarConfig("https://" + KEY + ".example/hidden", key);
+      var ping = CedarRestMcpServer.tools(http, config).stream()
+          .filter(tool -> tool.tool().name().equals("ping")).findFirst().orElseThrow();
+      var result = ping.handler().apply(null, ToolCalls.request("ping", Map.of("message", KEY + " apiKey " + KEY)));
+      assertFalse(result.isError());
+      assertFalse(result.toString().contains(KEY));
+      assertTrue(text(result).startsWith("pong: [REDACTED] apiKey [REDACTED] (cedar-artifact-rest-mcp "));
+      assertTrue(text(result).endsWith("CEDAR target: https://[REDACTED].example:443 "
+          + "(explicit CEDAR_BASE_URL, non-root base path hidden)"));
+    }
+    assertTrue(http.calls.isEmpty());
+  }
 
   @Test void the_configuration_never_prints_the_key()
   {
@@ -435,7 +453,7 @@ final class CedarRestSecurityTest
   @Test void every_tool_answers_every_argument_shape_with_a_clean_result()
   {
     CedarRestToolsTest.FakeHttp http = new CedarRestToolsTest.FakeHttp(200, TEMPLATE_YAML);
-    List<ArtifactCrudTools.RegisteredTool> tools = CedarRestMcpServer.tools(http, UnaryOperator.identity());
+    List<ArtifactCrudTools.RegisteredTool> tools = CedarRestMcpServer.tools(http, NO_KEY);
     assertEquals(39, tools.size());
     assertTimeoutPreemptively(Duration.ofMinutes(2), () -> {
       for (ArtifactCrudTools.RegisteredTool tool : tools) {
@@ -539,7 +557,7 @@ final class CedarRestSecurityTest
         return recurse(0);
       }
     };
-    for (ArtifactCrudTools.RegisteredTool tool : CedarRestMcpServer.tools(overflowing, UnaryOperator.identity())) {
+    for (ArtifactCrudTools.RegisteredTool tool : CedarRestMcpServer.tools(overflowing, NO_KEY)) {
       String name = tool.tool().name();
       McpSchema.CallToolResult result = tool.handler().apply(null, ToolCalls.request(name, validArguments(name)));
       assertClean(name, "an overflowing transport", result);
@@ -581,7 +599,7 @@ final class CedarRestSecurityTest
 
   private static McpSchema.CallToolResult call(CedarHttp http, String tool, Map<String, Object> args)
   {
-    return CedarRestMcpServer.tools(http, UnaryOperator.identity()).stream()
+    return CedarRestMcpServer.tools(http, NO_KEY).stream()
         .filter(registered -> registered.tool().name().equals(tool))
         .findFirst()
         .orElseThrow(() -> new IllegalArgumentException(tool))

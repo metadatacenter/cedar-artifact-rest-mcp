@@ -3,7 +3,6 @@ package org.metadatacenter.cedar.rest;
 import io.modelcontextprotocol.json.McpJsonDefaults;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpSyncServer;
-import io.modelcontextprotocol.server.McpSyncServerExchange;
 import io.modelcontextprotocol.server.transport.StdioServerTransportProvider;
 import io.modelcontextprotocol.spec.McpSchema;
 
@@ -11,7 +10,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.UnaryOperator;
 
 /**
  * MCP server that manages CEDAR artifacts through the CEDAR resource-server REST API. The I/O
@@ -63,7 +61,7 @@ public final class CedarRestMcpServer
         .serverInfo(SERVER_NAME, SERVER_VERSION)
         .capabilities(McpSchema.ServerCapabilities.builder().tools(true).build());
 
-    for (ArtifactCrudTools.RegisteredTool registered : tools(http, config::redact))
+    for (ArtifactCrudTools.RegisteredTool registered : tools(http, config))
       spec.toolCall(registered.tool(), registered.handler());
 
     McpSyncServer server = spec.build();
@@ -78,14 +76,14 @@ public final class CedarRestMcpServer
    * Every tool the server registers, each handler guarded by {@link ToolGuard} so an unexpected
    * failure answers as an error result with the API key removed.
    */
-  static List<ArtifactCrudTools.RegisteredTool> tools(CedarHttp http, UnaryOperator<String> redact)
+  static List<ArtifactCrudTools.RegisteredTool> tools(CedarHttp http, CedarConfig config)
   {
     List<ArtifactCrudTools.RegisteredTool> tools = new ArrayList<>();
-    tools.add(new ArtifactCrudTools.RegisteredTool(pingTool(), CedarRestMcpServer::pingHandler));
+    tools.add(new ArtifactCrudTools.RegisteredTool(pingTool(), (exchange, request) -> pingHandler(config, request)));
     tools.addAll(ArtifactCrudTools.all(http));
     tools.add(SearchResourcesTool.create(http));
     tools.add(ValidateArtifactTool.create(http));
-    return ToolGuard.guard(tools, redact);
+    return ToolGuard.guard(tools, config::redact);
   }
 
   // ---------------------------------------------------------------- ping
@@ -99,22 +97,20 @@ public final class CedarRestMcpServer
 
     return McpSchema.Tool.builder("ping", schema)
         .title("ping")
-        .description("Echoes the supplied message, with the server name and version appended. "
-            + "Verifies the MCP server is reachable and reports which build is running. Does not "
-            + "contact the CEDAR server.")
+        .description("Before writes, check the running MCP's CEDAR target. Echoes the message with the "
+            + "server name, build and configured resource server scheme, host and port. Flags a hidden "
+            + "base path, an invalid URL or the production host. Unset or blank CEDAR_BASE_URL defaults "
+            + "to production. Needs no API key. Makes no network calls and cannot verify the deployment. "
+            + "Restart the client after configuration changes and check again.")
         .build();
   }
 
-  private static McpSchema.CallToolResult pingHandler(
-      McpSyncServerExchange exchange, McpSchema.CallToolRequest request)
+  private static McpSchema.CallToolResult pingHandler(CedarConfig config, McpSchema.CallToolRequest request)
   {
     Object raw = request.arguments() == null ? null : request.arguments().get("message");
     String message = raw == null ? "" : raw.toString();
 
-    return McpSchema.CallToolResult.builder()
-        .content(List.of(McpSchema.TextContent.builder(
-            "pong: " + message + " (" + SERVER_NAME + " " + SERVER_VERSION + ")").build()))
-        .isError(false)
-        .build();
+    return ArtifactCrudTools.success(config.redact("pong: " + message + " (" + SERVER_NAME + " "
+        + SERVER_VERSION + ") CEDAR target: " + config.targetDescription()));
   }
 }
