@@ -5,10 +5,9 @@ through the CEDAR [**resource-server REST API**](https://resource.metadatacenter
 [`cedar-artifact-mcp`](../cedar-artifact-mcp). That one builds, converts, and validates artifacts
 in memory; this one persists them to, and fetches them from, a live CEDAR server.
 
-It deliberately covers **only the artifact corner** of that REST API — create / fetch / update /
-delete / validate for templates, elements, fields, instances, and standalone value constraints. The rest of the CEDAR REST
-surface — folders, search, users, groups, permissions, categories — is **out of scope** (hence the
-name; see [DESIGN.md](./DESIGN.md)). It is not, and is not meant to be, a full CEDAR REST client.
+Use `search_resources` to find accessible resources by text, possible answers or filters.
+Discovery is limited to read-only `GET /search`. Deep search, folder browsing, user and group
+management, permissions and category management are outside this MCP's scope.
 
 See [DESIGN.md](./DESIGN.md) for the principles and scope, and the
 [CEDAR MCP Servers Roadmap](https://github.com/metadatacenter/cedar-development/blob/develop/ops/MCP-ROADMAP.md) for
@@ -127,10 +126,8 @@ first.
 
 ## Tools
 
-Each tool is a thin wrapper over one CEDAR **resource-server** REST endpoint — `get` / `create` /
-`update` / `delete` for each of the five artifact kinds, plus server-side validation. The five
-kinds differ only by endpoint path, so the tools are generated per kind and behave identically
-within an operation; they're documented once per operation below. An artifact travels in the
+The server registers **39 tools**. All five artifact kinds support create, fetch, update,
+delete, details and reports. An artifact travels in the
 serialization it was written in and comes back in the one the caller asked for (see
 [DESIGN.md](./DESIGN.md) Principle 3): YAML by default, JSON with `format: json`. A non-2xx server
 response is surfaced as an error result carrying the status and body (errors are content, never
@@ -138,10 +135,15 @@ thrown).
 
 | Group | Tools |
 |---|---|
+| Search | `search_resources` |
 | Fetch | `get_template` · `get_element` · `get_field` · `get_instance` · `get_value_constraint` |
 | Create | `create_template` · `create_element` · `create_field` · `create_instance` · `create_value_constraint` |
 | Update | `update_template` · `update_element` · `update_field` · `update_instance` · `update_value_constraint` |
 | Delete | `delete_template` · `delete_element` · `delete_field` · `delete_instance` · `delete_value_constraint` |
+| Details | `get_template_details` · `get_element_details` · `get_field_details` · `get_instance_details` · `get_value_constraint_details` |
+| Reports | `get_template_report` · `get_element_report` · `get_field_report` · `get_instance_report` · `get_value_constraint_report` |
+| Versions | `get_template_versions` · `get_element_versions` · `get_field_versions` · `get_value_constraint_versions` |
+| Value constraints | `publish_value_constraint` (writes) · `list_value_constraint_references` |
 | Validate | `validate_artifact` |
 | Diagnostics | `ping` |
 
@@ -149,8 +151,59 @@ thrown).
 full CEDAR `@id` IRI. The client emits `/templates/<uuid>` for canonical UUID identities and keeps
 legacy `.net` or foreign-host identities absolute. URL-encoding is handled for you, and an
 identifier holding a control character or a `.` or `..` path segment is refused. Document
-identities remain full IRIs, including when updating through a short selector. Discovery (search,
-folder listing) is **out of scope**: fetch what you can name, or what a `create` just returned.
+identities remain full IRIs, including when updating through a short selector. Use a search
+result's artifact `@id` with the corresponding `get_*` tool to fetch its body.
+
+### `search_resources`
+
+Returns one page from `GET /search` as JSON text. All arguments are optional. Supply raw
+strings, including literal `+`, `%`, `&` and `#`. The tool URL-encodes each value once.
+Omit `q` to search by filters alone. An empty argument object requests the default page
+of resources the caller can access. Numeric parameters take JSON integers up to 2,147,483,647
+with a lower maximum of 500 for `limit`.
+
+Plain words in `q` search names, descriptions and versions. Use `[pv]` to find fields and
+value constraints by indexed possible answers, including synonyms, codes, CURIEs and IRIs.
+Answers can come from explicit lists or local expansions of up to 1,000 terms. Use `[pv]=`
+for a whole answer, exact code, CURIE or IRI. Quote multiword answers. The server parses
+expressions with `AND`, `OR`, `NOT`, parentheses and the wildcards `*` and `?`.
+
+Find fields and constraints with a matching answer and at most ten indexed answers.
+
+```json
+{"q":"[pv]smoker","resource_types":"field,value-constraint","max_values":10}
+```
+
+Find standalone constraints whose two answers are Yes and No.
+
+```json
+{"q":"[pv]=Yes AND [pv]=No","resource_types":"value-constraint","value_count":2}
+```
+
+Match a whole phrase or an exact identifier.
+
+```json
+{"q":"[pv]=\"Former Smoker\" OR [pv]=HP:0000003 OR [pv]=https://example.org/terms#C1"}
+```
+
+| Optional filter | Accepted input |
+|---|---|
+| `resource_types` | Comma-separated string of `folder`, `field`, `element`, `template`, `instance`, `value-constraint`. Omit for all types. |
+| `datatype` | Restrict to value constraints. Use a comma-separated string of up to 20 distinct datatypes, each `iri` or a prefixed name such as `xsd:string`. |
+| `value_count` | Exact positive integer count of indexed answers on a field or value constraint. Incompatible with either range bound. |
+| `min_values`, `max_values` | Inclusive positive integer bounds. Supply either or both, with minimum ≤ maximum. |
+| `category_id` | Full HTTP or HTTPS category identifier. Can be combined with sharing. |
+| `sharing` | `shared-with-me` or `shared-with-everybody`. Omit or pass an empty string for all accessible resources. |
+| `version` | `latest`, `latest-by-status` or `all` (default) for versioned resources. |
+| `publication_status` | `bibo:draft`, `bibo:published` or `all` (default) for versioned resources. |
+| `sort` | Comma-separated string of `name`, `lastUpdatedOnTS`, `createdOnTS`, `foldersFirst`. Prefix a field with `-` for descending order, e.g. `foldersFirst,-createdOnTS`. Omit to preserve search ranking. |
+| `limit`, `offset` | Integer page size from 1 to 500 (default 100) and nonnegative integer rows to skip (default 0). The server enforces its configured result window for indexed searches. |
+
+The tool returns the complete page unchanged, including `resources`, `totalCount`,
+`currentOffset`, `nodeListQueryType` and any `paging` links. A summary may include `valueCount`
+(the indexed answer count) and `matchedValues` (matching strings). Missing metadata stays
+absent. To request another page, repeat the search with the next offset. The tool never
+follows links or groups revisions.
 
 ### `get_{template,element,field,instance,value_constraint}(id)`
 
@@ -240,9 +293,11 @@ from every error message and error body before the caller sees it.
 ## Build
 
 ```bash
-mvn package          # builds the shaded jar and its stable target/cedar-artifact-rest-mcp.jar copy
-mvn test             # unit tests (run against a fake HTTP transport; no live server needed)
-mvn verify           # + integration tests over stdio, against a stub HTTP transport
+# Java 21
+./mvnw -Pnullaway clean compile   # null-safety check
+./mvnw test                       # fake transport and loopback-only HTTP tests
+./mvnw verify                     # also package the jar and test JSON-RPC over stdio
+./mvnw package                    # build the shaded jar and stable target/cedar-artifact-rest-mcp.jar copy
 ```
 
 ### Testing Against a Real Server

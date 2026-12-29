@@ -12,9 +12,9 @@
 
   <name>cedar-artifact-rest-mcp</name>
   <description>
-    MCP server that manages CEDAR artifacts (templates, elements, fields, instances) through
-    the CEDAR resource-server REST API — the artifact surface only, not folders, search, users,
-    or permissions. The I/O counterpart to cedar-artifact-mcp. It persists
+    MCP server for read-only resource search and artifact management (templates, elements,
+    fields, instances and standalone value constraints) through the CEDAR resource-server
+    REST API. The I/O counterpart to cedar-artifact-mcp. It persists
     artifacts to, and fetches them from, a live CEDAR server. Artifact bodies may be supplied as
     YAML or JSON and travel to the server in the serialization they arrived in, so an LLM can hand
     over the compact form rather than the large JSON.
@@ -170,7 +170,7 @@
       </plugin>
       <!--
         Integration tests (*IT.java) spawn the shaded jar as a subprocess and speak real
-        JSON-RPC over stdio. They call only ping, so they need no CEDAR server and no API key.
+        JSON-RPC over stdio. Search uses a loopback stub with synthetic credentials.
         They run in the verify phase, after the shaded jar is built.
       -->
       <plugin>

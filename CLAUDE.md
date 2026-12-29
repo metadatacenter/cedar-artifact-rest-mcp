@@ -12,11 +12,11 @@ Start with these, in order:
 
 After those three, the code is self-explanatory. Patterns to mirror:
 
-- **CRUD tools are generated, not hand-written.** The four artifact kinds differ only by path
-  segment and tool noun (`ArtifactType`), so `ArtifactCrudTools.all(http)` builds all 16
+- **CRUD tools are generated, not hand-written.** The five artifact kinds differ only by path
+  segment and tool noun (`ArtifactType`), so `ArtifactCrudTools.all(http)` builds all 20
   `get/create/update/delete` tools; the server registers them in a loop. Add a kind by extending
-  the enum, not by writing four classes. One-off tools (e.g. `validate_artifact`) are their own
-  class returning an `ArtifactCrudTools.RegisteredTool`.
+  the enum, not by writing four classes. One-off tools such as `search_resources` and
+  `validate_artifact` each have a class returning an `ArtifactCrudTools.RegisteredTool`.
 - **All network I/O goes through the `CedarHttp` seam.** Handlers never touch `HttpClient`
   directly — they call `http.request(...)`. This is what makes them unit-testable against a fake
   transport (see `CedarRestToolsTest`). Don't bypass it.
@@ -37,8 +37,9 @@ After those three, the code is self-explanatory. Patterns to mirror:
 
 ## Testing
 
-- **Default build runs mocked tests only.** Unit tests drive the handlers through a fake
-  `CedarHttp` (`CedarRestToolsTest`) — no key, no server. Every new tool gets one.
+- **Default checks require no live server or credentials.** Test every handler with a fake
+  `CedarHttp`. The security suite also checks outgoing requests on loopback. `./mvnw verify`
+  exercises the packaged jar over stdio, including search against a loopback stub.
 - **The whole-stack smoke drives the built jar against a real server.** The REST tier's `mcp`
   suite (`cedar-development/ops/e2e/rest/suites/mcp.mjs`) starts `target/cedar-artifact-rest-mcp.jar`
   over stdio as the first test user and takes templates through validate, create, get, update and
@@ -56,8 +57,9 @@ After those three, the code is self-explanatory. Patterns to mirror:
 
 ## What's not in scope
 
-This MCP manages **artifacts** through the resource server, nothing else. Folders, categories,
-search/discovery, users, groups, and permissions are out of scope (DESIGN.md). Artifact
+This MCP manages **artifacts** through the resource server and supports read-only discovery
+through `GET /search`. Deep search, folder browsing, and management of folders, categories,
+users, groups and permissions are out of scope (DESIGN.md). Artifact
 *construction*, conversion, and client-side validation live in `cedar-artifact-mcp`; the two
 compose (build there, persist here). If you're tempted to add file I/O or model-building logic
 here, stop — it belongs elsewhere.

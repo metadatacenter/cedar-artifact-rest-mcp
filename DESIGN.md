@@ -2,19 +2,19 @@
 
 Principles governing what belongs in `cedar-artifact-rest-mcp`. Read before adding a tool or input.
 
-## Principle 1 — Artifacts only, over one REST API
+## Principle 1 — Artifacts and read-only resource search over one REST API
 
-This MCP wraps exactly one thing: the CEDAR **resource server** REST API, and only its
-**artifact** surface — templates, template-elements, template-fields, template-instances. CRUD
-plus server-side validation. Everything else the resource server offers is out of scope and left
-to other tooling: discovery (`/search`, `/search-deep`, `/folders/{id}/contents`); folders,
-categories, users and groups; permissions (`GET` and `PUT /{type}/{id}/permissions`); the resource
-organization commands `copy-artifact-to-folder`, `move-resource-to-folder`, `rename-resource`,
-`attach-categories` and `detach-category`; and the index maintenance commands such as
-`regenerate-search-index`.
+This MCP wraps the CEDAR **resource server**. It manages templates, template elements,
+template fields, template instances and standalone value constraints.
 
-Excluding discovery has a consequence worth naming: this MCP operates by artifact IRI, so a caller
-fetches what it can name, or what a `create` just returned, and cannot find an artifact by query.
+Discovery is limited to `search_resources` (`GET /search`). Callers can find artifacts before
+they know an IRI. The server interprets search expressions, applies permissions and filters,
+and ranks and pages the results. The tool sends one request and returns the complete JSON
+page, including any answer matches and pagination metadata. A folder can appear in the results.
+
+Deep search (`/search-deep`), folder browsing (`/folders/{id}/contents`), managing folders,
+categories, users, groups or permissions, resource organization commands and index maintenance
+are outside this MCP's scope.
 
 ## Principle 2 — The server is the system of record
 
