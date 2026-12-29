@@ -147,9 +147,9 @@ public final class DefaultCedarHttp implements CedarHttp
         || !Objects.equals(base.getRawAuthority(), target.getRawAuthority())
         || target.getRawFragment() != null)
       throw new IllegalArgumentException("the request path leaves the configured CEDAR server");
-    for (String segment : target.getRawPath().split("/", -1))
-      if (segment.equals(".") || segment.equals(".."))
-        throw new IllegalArgumentException("the request path holds a '" + segment + "' segment");
+    String segment = CedarConfig.dotSegment(target);
+    if (segment != null)
+      throw new IllegalArgumentException("the request path holds a '" + segment + "' segment");
     return target;
   }
 

@@ -46,6 +46,7 @@ final class CedarConfigTest
     for (String base : List.of("///", "private", "ftp://private", "https:private", "https:///private",
         "https://person:private@host", "https://@private", "https://private?token", "https://private#",
         "https://private?", "https://private/%xx", "https://private host", "https://private%40host",
+        "https://private/./api", "https://private/api/../", "http://[::1]:",
         "https://private,host", "https://private..host", "https://:8443/private", "http://[::1%private]",
         "https://private:", "https://private:0", "https://private:-1", "https://private:65536",
         "https://private:9999999999", "https://private:abc", "https://private:80:90")) {

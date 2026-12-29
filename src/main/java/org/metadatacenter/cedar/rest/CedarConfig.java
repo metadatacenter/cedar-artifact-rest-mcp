@@ -71,12 +71,25 @@ public final class CedarConfig
     return uri;
   }
 
-  /** Only display a parsed server origin. A raw URI authority can contain arbitrary text. */
+  /** The first path segment the transport would refuse, including in a configured base path. */
+  static @Nullable String dotSegment(URI uri)
+  {
+    for (String segment : uri.getRawPath().split("/", -1))
+      if (segment.equals(".") || segment.equals(".."))
+        return segment;
+    return null;
+  }
+
+  /**
+   * Only display a parsed server origin. A raw URI authority can contain arbitrary text, and
+   * even a parsed IPv6 address may carry a local interface identifier after a percent sign.
+   */
   String targetDescription()
   {
     URI uri = baseUri();
     if (uri == null || uri.getHost() == null || uri.getHost().contains("%")
-        || uri.getRawAuthority().endsWith(":") || uri.getPort() == 0 || uri.getPort() > 65535)
+        || uri.getRawAuthority().endsWith(":") || uri.getPort() == 0 || uri.getPort() > 65535
+        || dotSegment(uri) != null)
       return "invalid CEDAR_BASE_URL (explicit)";
 
     String host = uri.getHost();
