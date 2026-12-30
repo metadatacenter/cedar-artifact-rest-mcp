@@ -83,6 +83,17 @@ final class EndToEndStdioIT
           for (String phrase : List.of("Before writes", "CEDAR_BASE_URL", "production", "no network", "Restart"))
             assertTrue(help.contains(phrase), help);
         }
+        JsonNode override = tool.at("/inputSchema/properties/allow_breaking_update");
+        if ("update_template".equals(tool.path("name").asText())) {
+          assertEquals("boolean", override.path("type").asText());
+          assertFalse(override.path("default").asBoolean(true));
+          assertFalse(tool.at("/inputSchema/required").toString().contains("allow_breaking_update"));
+          String help = tool.path("description").asText();
+          for (String phrase : List.of("HTTP 409", "templateReferencedInInstances", "numberOfHiddenInstances"))
+            assertTrue(help.contains(phrase), help);
+        } else {
+          assertTrue(override.isMissingNode(), tool.path("name").asText());
+        }
         if ("search_resources".equals(tool.path("name").asText())) {
           assertTrue(tool.at("/annotations/readOnlyHint").asBoolean());
           JsonNode schema = tool.path("inputSchema");

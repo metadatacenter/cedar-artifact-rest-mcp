@@ -342,6 +342,30 @@ final class CedarRestSecurityTest
     assertEquals("CEDAR returned HTTP 403: Denied apiKey [REDACTED]", text(result));
   }
 
+  @Test void only_a_true_boolean_overrides_the_instance_guard_and_nothing_else_reaches_the_query()
+  {
+    List<String> writes = new CopyOnWriteArrayList<>();
+    HttpServer server = serve(exchange -> {
+      if (exchange.getRequestMethod().equals("PUT")) {
+        writes.add(exchange.getRequestURI().toASCIIString());
+        respond(exchange, 409, "templateReferencedInInstances " + exchange.getRequestHeaders().getFirst("Authorization"));
+      } else {
+        exchange.getResponseHeaders().set("ETag", "\"1\"");
+        respond(exchange, 200, "type: template\nname: Demo\n");
+      }
+    });
+    CedarHttp http = new DefaultCedarHttp(new CedarConfig(baseOf(server), KEY));
+    for (Object override : List.of("true", "true&verbatim=true", 1, List.of(true), true)) {
+      McpSchema.CallToolResult result = call(http, "update_template", Map.of("id", "templates/" + UUID,
+          "artifact", "type: template\nname: Demo\n", "allow_breaking_update", override));
+      assertTrue(result.isError(), override.toString());
+      assertTrue(text(result).contains("HTTP 409: templateReferencedInInstances apiKey [REDACTED]"), text(result));
+      assertFalse(text(result).contains(KEY), "the key leaked: " + text(result));
+    }
+    String route = "/templates/" + UUID;
+    assertEquals(List.of(route, route, route, route, route + "?allow_breaking_update=true"), writes);
+  }
+
   @Test void an_error_body_echoing_the_request_headers_is_redacted()
   {
     HttpServer server = serve(exchange -> {

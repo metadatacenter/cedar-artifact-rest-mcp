@@ -508,6 +508,62 @@ final class CedarRestToolsTest
     assertEquals("type: template\nname: Demo\n", text(result));
   }
 
+  @Test void update_template_sends_the_override_only_when_asked()
+  {
+    String artifact = "type: template\nname: Demo\nid: " + TEMPLATE_IRI + "\n";
+    Map<String, Object> unset = Map.of("id", TEMPLATE_IRI, "artifact", artifact);
+    Map<String, Object> refused = Map.of("id", TEMPLATE_IRI, "artifact", artifact, "allow_breaking_update", false);
+    Map<String, Object> allowed = Map.of("id", TEMPLATE_IRI, "artifact", artifact, "allow_breaking_update", true);
+    Map<String, Object> both = Map.of("id", TEMPLATE_IRI, "artifact", artifact, "allow_breaking_update", true,
+        "detach_bindings", true);
+
+    for (Map<String, Object> args : List.of(unset, refused))
+      assertFalse(putPath("update_template", args).contains("?"), args.toString());
+    assertTrue(putPath("update_template", allowed).endsWith("?allow_breaking_update=true"));
+    assertTrue(putPath("update_template", both).endsWith("?detach_bindings=true&allow_breaking_update=true"));
+  }
+
+  @Test void only_templates_take_the_override()
+  {
+    assertFalse(putPath("update_field", Map.of("id", TEMPLATE_IRI.replace("/templates/", "/template-fields/"),
+        "artifact", "type: text-field\nname: Demo\n", "allow_breaking_update", true)).contains("?"));
+    for (ArtifactCrudTools.RegisteredTool registered : ArtifactCrudTools.all(new FakeHttp(200, ""))) {
+      boolean template = registered.tool().name().equals("update_template");
+      assertEquals(template, registered.tool().inputSchema().toString().contains("allow_breaking_update"),
+          registered.tool().name());
+      assertEquals(template, registered.tool().description().contains("allow_breaking_update"),
+          registered.tool().name());
+    }
+  }
+
+  @Test void update_template_relays_the_refusal_for_a_template_in_use()
+  {
+    String refusal = "{\"errorKey\":\"templateNotUpdated\",\"errorReasonKey\":\"templateReferencedInInstances\","
+        + "\"parameters\":{\"numberOfInstances\":3,\"numberOfHiddenInstances\":2}}";
+    FakeHttp http = new FakeHttp(200, "type: template\nname: Demo\n") {
+      @Override CedarResponse respond(String method, String pathAndQuery)
+      {
+        return method.equals("GET") ? super.respond(method, pathAndQuery) : new CedarResponse(409, refusal);
+      }
+    };
+
+    McpSchema.CallToolResult result = invoke(http, "update_template", Map.of(
+        "id", TEMPLATE_IRI, "artifact", "type: template\nname: Demo\nid: " + TEMPLATE_IRI + "\n"));
+
+    assertTrue(result.isError());
+    assertTrue(text(result).contains("HTTP 409") && text(result).contains("templateReferencedInInstances")
+        && text(result).contains("\"numberOfHiddenInstances\":2"), text(result));
+    assertEquals("PUT", http.last().method(), "a refused update is not re-read or retried");
+  }
+
+  private static String putPath(String tool, Map<String, Object> args)
+  {
+    FakeHttp http = new FakeHttp(200, "type: template\nname: Demo\n");
+    McpSchema.CallToolResult result = invoke(http, tool, args);
+    assertFalse(result.isError(), text(result));
+    return http.write().path();
+  }
+
   @Test void delete_asserts_the_revision_its_read_reported()
   {
     FakeHttp http = new FakeHttp(204, "");

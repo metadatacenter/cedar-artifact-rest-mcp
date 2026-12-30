@@ -257,6 +257,16 @@ stored artifact, re-read after the write — the `PUT` itself answers with the a
 record rather than the artifact. The returned YAML is compact and read-only; fetch with
 `compact: false` before another update.
 
+`update_template` cannot change the schema of a draft that has instances. The server refuses such an
+update with HTTP 409 and `errorReasonKey` `templateReferencedInInstances`, even when it only adds an
+optional field. The answer counts every instance, and `numberOfHiddenInstances` counts those the
+caller cannot read. Publish the template and apply the change to a new draft instead. An update that
+leaves the schema alone, such as a new description, is saved as usual.
+
+`allow_breaking_update: true` saves a change to existing fields and elements despite the instances,
+which can become invalid. Confirm with the user before passing it. The server still refuses to add,
+remove or replace a field or element.
+
 ### `delete_{template,element,field,instance,value_constraint}(id)`
 
 Permanently deletes an artifact by IRI (`DELETE /{type}/{id}`). **Destructive and irreversible** —
@@ -283,7 +293,8 @@ A template, element, field or value constraint begins as a draft. Publishing fix
 under a version number. A published version changes only through a successor, which begins as a
 draft of its own.
 
-1. `create_template` stores a draft, and `update_template` edits it.
+1. `create_template` stores a draft, and `update_template` edits it. Once the draft has instances,
+   its schema changes only through a new version.
 2. `publish_template` publishes it at `1.0.0`. Its content can no longer change.
 3. `create_template_draft` starts `1.1.0` from the published version, under a new identifier.
 4. `update_template` and `publish_template` act on that new identifier.

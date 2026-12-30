@@ -215,6 +215,15 @@ final class ArtifactCrudTools
           "Pass true only when intentionally detaching one or more _valueConstraintRef bindings from a draft "
               + type.noun + " so the server allows removing them (?detach_bindings=true)."));
     }
+    if (type == ArtifactType.TEMPLATE) {
+      properties.put("allow_breaking_update", Map.of(
+          "type", "boolean",
+          "default", false,
+          "description",
+          "Pass true only when the user has agreed to change the schema of a draft that has instances, which can "
+              + "make those instances invalid (?allow_breaking_update=true). It permits changes to existing "
+              + "fields and elements. The server still refuses to add, remove or replace one."));
+    }
     Map<String, Object> schema = ToolSchemas.object(properties, List.of("id", "artifact"));
 
     McpSchema.Tool tool = McpSchema.Tool.builder("update_" + type.noun, schema)
@@ -228,7 +237,7 @@ final class ArtifactCrudTools
                 + "it with get_" + type.noun + " and compact: false, edit that, and pass it back. The "
                 + "compact form is refused, because CEDAR will not store a body that names an "
                 + "artifact without those keys beside it. JSON is also accepted. Pass it "
-                + "verbatim, don't reformat." + uploadHint(type) + noHandBuiltJsonLd()
+                + "verbatim, don't reformat." + instanceGuard(type) + uploadHint(type) + noHandBuiltJsonLd()
                 + instanceValueVocabulary(type))
         .build();
 
@@ -264,7 +273,12 @@ final class ArtifactCrudTools
             // form. The stored artifact is re-fetched below in the serialization asked for.
             boolean detachBindings = (type == ArtifactType.FIELD || type == ArtifactType.ELEMENT
                 || type == ArtifactType.TEMPLATE) && Boolean.TRUE.equals(args.get("detach_bindings"));
-            String putPath = idPath(type, id) + (detachBindings ? "?detach_bindings=true" : "");
+            boolean allowBreakingUpdate = type == ArtifactType.TEMPLATE
+                && Boolean.TRUE.equals(args.get("allow_breaking_update"));
+            List<String> query = new ArrayList<>();
+            if (detachBindings) query.add("detach_bindings=true");
+            if (allowBreakingUpdate) query.add("allow_breaking_update=true");
+            String putPath = idPath(type, id) + (query.isEmpty() ? "" : "?" + String.join("&", query));
             response = http.request("PUT", putPath,
                 upload.body(), upload.format(), ArtifactFormat.JSON, current.etag());
           } catch (RuntimeException e) {
@@ -276,6 +290,19 @@ final class ArtifactCrudTools
         };
 
     return new RegisteredTool(tool, handler);
+  }
+
+  /** What the server refuses of a template that has instances, and how to make the change instead. */
+  private static String instanceGuard(ArtifactType type)
+  {
+    if (type != ArtifactType.TEMPLATE)
+      return "";
+    return " When the draft has instances, the server refuses any change to its schema with HTTP 409 and "
+        + "errorReasonKey templateReferencedInInstances, even a new optional field. Its answer counts every "
+        + "instance, including numberOfHiddenInstances the caller cannot read. Do not retry with "
+        + "allow_breaking_update on your own judgment. Tell the user, and offer to publish the template with "
+        + "publish_template, start a draft with create_template_draft and apply the change to that draft. "
+        + "Changes to names, descriptions and labels are saved as usual.";
   }
 
   /**
