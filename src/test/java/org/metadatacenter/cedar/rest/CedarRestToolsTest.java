@@ -96,8 +96,12 @@ final class CedarRestToolsTest
     for (String description : List.of(create, update, validate)) {
       assertTrue(description.contains("datatype: xsd:boolean, value: false"));
       assertTrue(description.contains("datatype: xsd:duration, value: P1DT2H"));
+      assertTrue(description.contains("datatype: xsd:boolean, value: null"), description);
+      assertTrue(description.contains("propertyIri: https://example.org/size"), description);
+      assertTrue(description.contains("type: element-instance"), description);
+      assertFalse(description.contains("YAML has no way"), description);
       assertTrue(description.endsWith(ArtifactCrudTools.INSTANCE_VALUE_VOCABULARY), description);
-      assertTrue(description.contains("Custom Properties:\n    color:\n      value: red"), description);
+      assertTrue(description.contains("Custom Properties:\n    color:\n      propertyIri: https://example.org/color\n      value: red"), description);
       assertFalse(description.contains("no compact-form spelling"), description);
       assertFalse(description.contains("Omit them"), description);
     }
@@ -686,6 +690,43 @@ final class CedarRestToolsTest
     McpSchema.CallToolResult result = invoke(new FakeHttp(201, "{}"), "create_field", Map.of());
     assertTrue(result.isError());
     assertTrue(text(result).contains("artifact"));
+  }
+
+  @Test void instance_writes_and_validation_preserve_typed_blanks_and_named_attributes()
+  {
+    String yaml = SPARSE_INSTANCE_YAML + """
+        children:
+          Frozen:
+            - {datatype: xsd:boolean, value: false}
+            - {datatype: xsd:boolean, value: null}
+            - {datatype: xsd:boolean, value: true}
+          Visits:
+            - type: element-instance
+        Custom Properties:
+          color:
+            propertyIri: https://example.org/color
+            value: red
+          size:
+            propertyIri: https://example.org/size
+        """;
+    FakeHttp http = new FakeHttp(201, yaml);
+    var created = invoke(http, "create_instance", Map.of("artifact", yaml));
+    assertFalse(created.isError(), text(created));
+    assertEquals(yaml, http.write().body());
+
+    String stored = yaml + "id: " + INSTANCE_IRI + "\n";
+    http = new FakeHttp(200, stored);
+    var updated = invoke(http, "update_instance", Map.of("id", INSTANCE_IRI, "artifact", stored));
+    assertFalse(updated.isError(), text(updated));
+    assertEquals("PUT", http.write().method());
+    assertEquals(stored, http.write().body());
+
+    http = new FakeHttp(200, "{}");
+    var validated = ValidateArtifactTool.create(http).handler()
+        .apply(null, ToolCalls.request("validate_artifact", Map.of("artifact", yaml)));
+    assertFalse(validated.isError(), text(validated));
+    assertEquals(yaml, http.last().body());
+    assertEquals(ArtifactFormat.YAML, http.last().bodyFormat());
   }
 
   @Test void create_instance_sends_the_sparse_yaml_as_it_was_written()

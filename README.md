@@ -115,9 +115,27 @@ children:
     value: "30"
 ```
 
-The server completed the instance against its template before storing it — a stored instance's JSON
-has to carry every field the template declares, and YAML cannot write an empty one — and renders it
-back sparse on the way out. A caller sees neither step.
+The server completes a sparse YAML instance against the template named by `isBasedOn`.
+Omit static fields, unanswered ordinary fields and empty entries in a repeating field.
+Keep a cleared Boolean as `{datatype: xsd:boolean, value: null}`, including its position in a list.
+A repeated element can retain an empty occurrence with `type: element-instance`.
+
+An attribute-value group sits beside `children` at its own level. Preserve each attribute's
+`propertyIri`, even for an unanswered attribute. The template cannot restore a dynamic
+attribute mapping, so both compact and full instance YAML carry it. For a template that
+declares a `Custom Properties` group, an instance can look like this.
+
+```yaml
+type: instance
+name: "Sample"
+isBasedOn: "https://repo.metadatacenter.org/templates/10000000-0000-4000-8000-000000000001"
+Custom Properties:
+  color:
+    propertyIri: "https://example.org/color"
+    value: "red"
+  size:
+    propertyIri: "https://example.org/size"
+```
 
 *Delete the template.*
 
@@ -223,8 +241,8 @@ your home folder unless `folder_id` (`folders/<uuid>` or full folder `@id` IRI) 
 **Writes to the server.** Top-level identity is stripped from the body so the **server** mints the
 artifact's own `@id` (and any missing child identifiers), while authored child property IRIs travel
 verbatim in the request. Returns a compact rendering carrying only the root ID. A YAML body needs no `version` or `status`; the server defaults them to `0.0.1` and `draft`.
-A JSON body must carry both (see DESIGN.md). A sparse instance is completed by the server, so lean
-YAML is all a caller has to write.
+For JSON schema artifacts supply both (see DESIGN.md). For an instance, the server completes
+sparse YAML against its template. Supply a complete instance when sending JSON-LD.
 
 ### `update_{template,element,field,instance,value_constraint}(id, artifact)`
 

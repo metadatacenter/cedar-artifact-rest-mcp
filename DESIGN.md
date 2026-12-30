@@ -38,11 +38,11 @@ that decides whether a template fits comfortably in a conversation. Compact YAML
 read-only: it retains the document-root ID but omits nested artifact IDs and repository metadata.
 Full YAML and JSON are the lossless forms; the artifact *model* is canonical.
 
-Nothing is converted, an instance included. A stored instance's JSON must carry every field its
-template declares, empty ones included, and YAML has no way to write an empty field — its reader
-refuses `{}` and `value: null` alike. The completion belongs to the serialization that needs it, so
-the server does it, against the template the instance's `isBasedOn` names. This MCP sends the sparse
-YAML as the caller wrote it.
+The REST MCP forwards instance YAML without converting it. The server uses `isBasedOn` to
+restore omitted ordinary fields before storage. Cleared Booleans retain `datatype: xsd:boolean`
+and `value: null`, including their positions in lists. Empty repeated elements retain their
+positions too. A named attribute keeps its `propertyIri` even if it has no value because the
+template cannot supply the mapping. Compact and full instance YAML preserve these details.
 
 That is why nothing here reads an artifact into the model, and why this MCP carries no
 `cedar-artifact-library` dependency: it resolves from Maven Central alone, and its jar is a fifth of
@@ -50,8 +50,8 @@ the size it was.
 
 ## Principle 4 — Identity is the server's
 
-CEDAR mints every identifier an artifact carries: its own `@id`, one for each child, and the
-property IRIs its `@context` maps. This MCP mints none, and neither should its callers.
+CEDAR mints an artifact's own `@id` and missing child identifiers on create. The REST MCP
+preserves supplied property IRIs, including the mappings for dynamic attributes.
 
 `create_*` therefore strips the identity an artifact arrives with, in whichever way its
 serialization spells "none": a JSON body's `@id` is set to `null`, which is what the instance

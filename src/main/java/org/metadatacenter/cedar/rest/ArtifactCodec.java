@@ -29,8 +29,8 @@ import java.util.regex.Pattern;
  * serialization the caller used — YAML by default, and CEDAR's JSON-LD when the caller asks for it —
  * and the server reads and writes both, so nothing is gained by converting first: a document that
  * arrives unaltered is a document this MCP cannot damage. Even a sparse instance goes as it was
- * written; the server completes it against its template, since the empty fields its stored JSON has
- * to carry are a requirement of that serialization and have no YAML spelling at all.
+ * written. The server completes ordinary omitted fields against the template. The original
+ * YAML carries typed Boolean nulls and named attributes with their own property IRIs.
  */
 final class ArtifactCodec
 {

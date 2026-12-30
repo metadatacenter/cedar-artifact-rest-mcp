@@ -66,6 +66,12 @@ final class EndToEndStdioIT
       List<String> names = new ArrayList<>();
       listed.path("result").path("tools").forEach(tool -> {
         names.add(tool.path("name").asText());
+        if (Set.of("create_instance", "update_instance", "validate_artifact").contains(tool.path("name").asText())) {
+          String help = tool.path("description").asText();
+          assertTrue(help.contains("datatype: xsd:boolean, value: null"), help);
+          assertTrue(help.contains("propertyIri: https://example.org/size"), help);
+          assertFalse(help.contains("YAML has no way"), help);
+        }
         if ("ping".equals(tool.path("name").asText())) {
           JsonNode schema = tool.path("inputSchema");
           assertEquals("object", schema.path("type").asText());

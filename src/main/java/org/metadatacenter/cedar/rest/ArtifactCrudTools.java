@@ -34,30 +34,34 @@ final class ArtifactCrudTools
    * Keep this as one block: create, update, and validate must teach the same wire shape.
    */
   static final String INSTANCE_VALUE_VOCABULARY =
-      "\n\nChild values under 'children:', keyed by the template's child key:\n"
-          + "  text, textarea, email, phone   value: Bob\n"
-          + "  numeric                        datatype: xsd:int, value: 42\n"
-          + "  boolean                        datatype: xsd:boolean, value: false (true or false unquoted, null for blank)\n"
-          + "  duration                       datatype: xsd:duration, value: P1DT2H\n"
-          + "  temporal                       datatype: xsd:date, value: 2026-05-04\n"
-          + "  radio, checkbox, list          value: Option A   (one of the field's declared literals)\n"
-          + "  controlled term, link, ext-*   id: <IRI>, label: disease   (IRI-valued, not a literal)\n"
-          + "  language-tagged literal        value: Bob, language: en\n"
-          + "  multi-instance field           a list of the above, e.g. [{value: one}, {value: two}]\n"
-          + "  element                        children: {...}; multi-instance, a list of those\n"
-          + "Two rules the template states and a generated instance must honour: a multi-instance "
-          + "field's own minItems/maxItems (they differ per field — one may demand three entries while "
-          + "its neighbour allows one), and static fields (section break, page break, rich text, image, "
-          + "video) which carry no value at all and are omitted entirely.\n"
-          + "An attribute-value field uses a top-level group alongside 'children:', named with the "
-          + "template's field key. Each entry is keyed by the user-chosen attribute name and has the "
-          + "literal field shape (value, with optional language); for example:\n"
-          + "  Custom Properties:\n"
-          + "    color:\n"
-          + "      value: red\n"
-          + "    size:\n"
-          + "      value: large\n"
-          + "Attribute values are literal-only: use value, not id.";
+      """
+
+      Child values under 'children:', keyed by the template's child key:
+        text, textarea, email, phone   {value: Bob}
+        numeric                        {datatype: xsd:int, value: '42'}
+        boolean                        {datatype: xsd:boolean, value: false} (unquoted true or false)
+        cleared boolean                {datatype: xsd:boolean, value: null}
+        duration                       {datatype: xsd:duration, value: P1DT2H}
+        temporal                       {datatype: xsd:date, value: '2026-05-04'}
+        radio, checkbox, list          {value: Option A} (use a declared literal)
+        controlled term                {id: <IRI>, label: disease}
+        link or external identifier    {id: <IRI>}
+        language-tagged literal        {value: Bob, language: en}
+        multi-instance field           a list of answers, e.g. [{value: one}, {value: two}]
+        element                        children: {...}, or a list of these for a repeated element
+      Omit static fields, unanswered ordinary fields and empty entries in repeating fields.
+      Keep a cleared Boolean's typed null in its position. Preserve empty repeated elements
+      with type: element-instance. Respect each field's minItems and maxItems.
+      For an attribute-value field, put the group beside 'children:' at the same level.
+      Use the field key for the group and the attribute names for its entries. Preserve each
+      propertyIri even when the attribute has no value. Attribute answers are literal only.
+        Custom Properties:
+          color:
+            propertyIri: https://example.org/color
+            value: red
+          size:
+            propertyIri: https://example.org/size
+      """;
 
   /** A built tool paired with its handler, ready to hand to {@code McpServer...toolCall}. */
   record RegisteredTool(
@@ -579,9 +583,7 @@ final class ArtifactCrudTools
       return " Bind fields with constraint: {id: <published revision IRI>, version: <exact version>} "
           + "instead of inline YAML rules. Keep each field's own name and description.";
     return type == ArtifactType.INSTANCE
-        ? " A sparse instance is fine — the server completes it against the template its isBasedOn "
-            + "names, so pass the lean YAML directly. Do not fill in empty fields: YAML has no way "
-            + "to write one."
+        ? " The server completes sparse YAML against the template named by isBasedOn."
         : "";
   }
 
@@ -687,7 +689,9 @@ final class ArtifactCrudTools
         "type", "boolean",
         "description",
         "Which YAML form to return. True, the default, is the compact read-only display form: it "
-            + "keeps the root ID but omits nested artifact IDs and repository metadata. False is the full form, which carries the "
+            + "keeps the root ID but omits nested artifact IDs and repository metadata. Compact "
+            + "schemas omit child property bindings. Instances retain each named attribute's propertyIri. "
+            + "False is the full form, which carries the "
             + "id alongside the version, status, model version and provenance CEDAR records. Ask for "
             + "false when the artifact is going to be edited and stored again: an update is refused "
             + "unless its body is the full form. Ignored for JSON, which has one form.");
