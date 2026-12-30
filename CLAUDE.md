@@ -9,12 +9,15 @@ Start with these, in order:
    `cedar-artifact-mcp`. This MCP is a thin, honest conduit to the CEDAR REST API.
 3. **[CEDAR MCP Servers Roadmap](https://github.com/metadatacenter/cedar-development/blob/develop/ops/MCP-ROADMAP.md)** — what is left to do, here and across the
    four servers. DESIGN.md states what is out of scope.
+4. **[MCP Servers Runbook](https://github.com/metadatacenter/cedar-development/blob/develop/ops/MCP-RUNBOOK.md#shared-conventions)** — the conventions all four servers
+   share: jar names, descriptions as documentation, secrets, standard output and errors.
 
-After those three, the code is self-explanatory. Patterns to mirror:
+After those, the code is self-explanatory. Patterns to mirror:
 
 - **CRUD tools are generated, not hand-written.** The five artifact kinds differ only by path
-  segment and tool noun (`ArtifactType`), so `ArtifactCrudTools.all(http)` builds all 20
-  `get/create/update/delete` tools; the server registers them in a loop. Add a kind by extending
+  segment and tool noun (`ArtifactType`), so `ArtifactCrudTools.all(http)` builds the
+  `get/create/update/delete`, details, report, version and lifecycle tools; the server registers
+  them in a loop. Add a kind by extending
   the enum, not by writing four classes. One-off tools such as `search_resources` and
   `validate_artifact` each have a class returning an `ArtifactCrudTools.RegisteredTool`.
 - **All network I/O goes through the `CedarHttp` seam.** Handlers never touch `HttpClient`
@@ -29,11 +32,11 @@ After those three, the code is self-explanatory. Patterns to mirror:
   Principle 4.
 - **Errors are content** (DESIGN.md Principle 5): a non-2xx response is an `isError` result
   carrying the HTTP status and server body — never a thrown protocol error.
-- **Mutating tools are flagged in their descriptions.** `delete_*` is destructive; its description
-  tells the LLM to confirm with the user. The tool surface is the LLM's only documentation —
-  be concrete about inputs, outputs, the `@id` behaviour, and the danger of writes.
-- **Secrets never appear in code, logs, or output.** The API key comes from `CEDAR_API_KEY` and is
-  only ever placed in the `Authorization` header (`CedarConfig`).
+- **Mutating tools are flagged in their descriptions.** `delete_*` is destructive, `publish_*`
+  cannot be undone and `set_*_open` changes public visibility. Their descriptions tell the LLM to
+  confirm with the user. Be concrete about the `@id` behaviour and the danger of writes.
+- **The API key goes only into the `Authorization` header.** `CedarConfig` reads it from
+  `CEDAR_API_KEY`, and the redactor covers every reply.
 
 ## Testing
 
@@ -49,11 +52,9 @@ After those three, the code is self-explanatory. Patterns to mirror:
 ## Build conventions
 
 - Java 21 source/target.
-- `mvn package` produces an executable shaded jar at `target/cedar-artifact-rest-mcp-<version>-all.jar`.
 - The shade plugin needs explicit filters to strip Jackson 2.x annotation classes bundled inside
   `cedar-model-library` / `cedar-model-validation-library` (they shadow the Jackson 3.x
   annotations the MCP SDK requires). See `pom.xml`; do not remove them.
-- Comments describe code-level facts only — no references to PRs, sessions, or "this change".
 
 ## What's not in scope
 

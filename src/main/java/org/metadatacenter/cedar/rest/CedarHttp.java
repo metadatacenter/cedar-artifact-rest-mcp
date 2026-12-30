@@ -12,7 +12,7 @@ public interface CedarHttp
   /**
    * Send a request to the resource server.
    *
-   * @param method       HTTP method (GET / POST / PUT / DELETE)
+   * @param method       HTTP method (GET / POST / PUT / PATCH / DELETE)
    * @param pathAndQuery path (and any query string) relative to the base URL, e.g.
    *                     {@code /templates/https%3A%2F%2F...}; the implementation prepends the base URL
    * @param body         request body, or {@code null} for no body
@@ -20,8 +20,8 @@ public interface CedarHttp
    *                     ignored when there is no body
    * @param accept       the serialization to ask for in the response
    * @param ifMatch      the entity tag a write asserts it is replacing, sent as {@code If-Match}, or
-   *                     {@code null} to assert nothing. CEDAR requires one to update or delete an
-   *                     artifact, and answers 428 without it.
+   *                     {@code null} to assert nothing. CEDAR requires one to update, publish, open or
+   *                     delete an artifact, and answers 428 without it.
    * @return the status, body and entity tag of the response
    */
   CedarResponse request(String method, String pathAndQuery, @Nullable String body,

@@ -74,14 +74,19 @@ final class CedarRestToolsTest
     Call first() { return calls.get(0); }
   }
 
-  @Test void registers_thirty_six_artifact_tools_plus_validate()
+  @Test void registers_forty_eight_artifact_tools_plus_validate()
   {
     var names = ArtifactCrudTools.all(new FakeHttp(200, "{}")).stream().map(rt -> rt.tool().name()).toList();
-    assertEquals(36, names.size(), "4 ops x 5 types + publish/references; got " + names);
+    assertEquals(48, names.size(), "7 tools x 5 types + 3 version tools x 4 types + references; got " + names);
     for (String op : List.of("get", "create", "update", "delete"))
       for (String noun : List.of("template", "element", "field", "instance", "value_constraint"))
         assertTrue(names.contains(op + "_" + noun), "missing " + op + "_" + noun + "; got " + names);
-    assertTrue(names.contains("publish_value_constraint"));
+    for (String noun : List.of("template", "element", "field", "value_constraint"))
+      for (String name : List.of("publish_" + noun, "create_" + noun + "_draft", "set_" + noun + "_open"))
+        assertTrue(names.contains(name), "missing " + name + "; got " + names);
+    assertTrue(names.contains("set_instance_open"));
+    assertFalse(names.contains("publish_instance") || names.contains("create_instance_draft"),
+        "instances are not versioned; got " + names);
     assertTrue(names.contains("list_value_constraint_references"));
     assertEquals("validate_artifact", ValidateArtifactTool.create(new FakeHttp(200, "{}")).tool().name());
   }
@@ -743,6 +748,197 @@ final class CedarRestToolsTest
     assertEquals("/template-instances", http.last().path());
     assertEquals(SPARSE_INSTANCE_YAML, http.last().body(), "the YAML travels unaltered");
     assertEquals(ArtifactFormat.YAML, http.last().bodyFormat());
+  }
+
+  private static final String LIFECYCLE_UUID = "11111111-1111-4111-8111-111111111111";
+  private static final String DRAFT_UUID = "22222222-2222-4222-8222-222222222222";
+  private static final String FOLDER = "folders/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  private static final List<ArtifactType> VERSIONED = List.of(ArtifactType.TEMPLATE, ArtifactType.ELEMENT,
+      ArtifactType.FIELD, ArtifactType.VALUE_CONSTRAINT);
+
+  private static String iri(ArtifactType type, String uuid)
+  {
+    return "https://repo.metadatacenter.org/" + type.pathSegment + "/" + uuid;
+  }
+
+  /** A server that answers writes with a folder record and artifact reads with the artifact. */
+  private static FakeHttp lifecycleServer(ArtifactType type, int writeStatus, int rereadStatus)
+  {
+    return new FakeHttp(200, "") {
+      @Override CedarResponse respond(String method, String pathAndQuery)
+      {
+        if (!method.equals("GET"))
+          return new CedarResponse(writeStatus, "{\"@id\":\"" + iri(type, DRAFT_UUID) + "\",\"isOpen\":true}", null);
+        if (pathAndQuery.endsWith("/details"))
+          return new CedarResponse(200, "{}", "\"graph-4\"");
+        boolean written = calls.stream().anyMatch(c -> !c.method().equals("GET"));
+        return written && rereadStatus != 200
+            ? new CedarResponse(rereadStatus, "gone", null)
+            : new CedarResponse(200, "type: " + type.noun + "\nname: Stored\n", ETAG);
+      }
+    };
+  }
+
+  @Test void publish_asserts_the_artifact_revision_and_returns_the_published_artifact()
+  {
+    for (ArtifactType type : VERSIONED) {
+      FakeHttp http = lifecycleServer(type, 200, 200);
+      var result = invoke(http, "publish_" + type.noun, Map.of("id", iri(type, LIFECYCLE_UUID), "version", "1.0.0"));
+
+      assertFalse(result.isError(), text(result));
+      assertEquals("type: " + type.noun + "\nname: Stored\n", text(result));
+      String read = "/" + type.pathSegment + "/" + LIFECYCLE_UUID + "?compact=true";
+      assertEquals(List.of(
+          new Call("GET", read, null, null, ArtifactFormat.YAML, null),
+          new Call("PATCH", "/" + type.pathSegment + "/" + LIFECYCLE_UUID + "/publication",
+              "{\"newVersion\":\"1.0.0\"}", ArtifactFormat.JSON, ArtifactFormat.JSON, ETAG),
+          new Call("GET", read, null, null, ArtifactFormat.YAML, null)), http.calls);
+    }
+  }
+
+  @Test void create_draft_names_the_source_and_folder_and_returns_the_new_draft()
+  {
+    for (ArtifactType type : VERSIONED)
+      for (String id : List.of(iri(type, LIFECYCLE_UUID), type.pathSegment + "/" + LIFECYCLE_UUID, LIFECYCLE_UUID)) {
+        FakeHttp http = lifecycleServer(type, 201, 200);
+        var result = invoke(http, "create_" + type.noun + "_draft", Map.of("id", id, "version", "1.1.0",
+            "folder_id", "https://repo.metadatacenter.org/" + FOLDER));
+
+        assertFalse(result.isError(), text(result));
+        assertEquals("type: " + type.noun + "\nname: Stored\n", text(result));
+        assertEquals(List.of(
+            new Call("POST", "/command/create-draft-artifact", "{\"@id\":\"" + type.pathSegment + "/"
+                + LIFECYCLE_UUID + "\",\"newVersion\":\"1.1.0\",\"folderId\":\"" + FOLDER
+                + "\",\"propagateSharing\":false}", ArtifactFormat.JSON, ArtifactFormat.JSON, null),
+            new Call("GET", "/" + type.pathSegment + "/" + DRAFT_UUID + "?compact=true", null, null,
+                ArtifactFormat.YAML, null)), http.calls);
+      }
+  }
+
+  @Test void create_draft_copies_sharing_only_when_asked_and_keeps_a_legacy_identity_absolute()
+  {
+    String legacy = "https://repo.metadatacenter.net/templates/" + LIFECYCLE_UUID;
+    FakeHttp http = lifecycleServer(ArtifactType.TEMPLATE, 201, 200);
+    var result = invoke(http, "create_template_draft", Map.of("id", legacy, "version", "1.1.0",
+        "folder_id", FOLDER, "propagate_sharing", true, "format", "json"));
+    assertFalse(result.isError(), text(result));
+    assertTrue(http.write().body().contains("\"@id\":\"" + legacy + "\""), http.write().body());
+    assertTrue(http.write().body().contains("\"propagateSharing\":true"), http.write().body());
+    assertEquals(ArtifactFormat.JSON, http.last().accept());
+  }
+
+  @Test void create_draft_refuses_missing_or_mistyped_arguments_before_any_request()
+  {
+    Map<String, Object> valid = Map.of("id", "templates/" + LIFECYCLE_UUID, "version", "1.1.0", "folder_id", FOLDER);
+    for (Map.Entry<String, Object> change : List.<Map.Entry<String, Object>>of(
+        Map.entry("id", ""), Map.entry("version", " "), Map.entry("folder_id", " "), Map.entry("folder_id", 7),
+        Map.entry("folder_id", "templates/" + LIFECYCLE_UUID), Map.entry("propagate_sharing", "true"),
+        Map.entry("id", "template-fields/" + LIFECYCLE_UUID), Map.entry("id", iri(ArtifactType.FIELD, LIFECYCLE_UUID)),
+        Map.entry("id", "https://repo.metadatacenter.net/template-fields/" + LIFECYCLE_UUID),
+        Map.entry("id", "templates/not-a-uuid"))) {
+      FakeHttp http = lifecycleServer(ArtifactType.TEMPLATE, 201, 200);
+      Map<String, Object> args = new java.util.HashMap<>(valid);
+      args.put(change.getKey(), change.getValue());
+      var result = invoke(http, "create_template_draft", args);
+      assertTrue(result.isError(), change + ": " + text(result));
+      assertTrue(http.calls.isEmpty(), change + " sent " + http.calls);
+    }
+    for (String missing : valid.keySet()) {
+      FakeHttp http = lifecycleServer(ArtifactType.TEMPLATE, 201, 200);
+      Map<String, Object> args = new java.util.HashMap<>(valid);
+      args.remove(missing);
+      assertTrue(invoke(http, "create_template_draft", args).isError(), missing);
+      assertTrue(http.calls.isEmpty(), missing);
+    }
+  }
+
+  @Test void set_open_patches_one_property_against_the_graph_revision()
+  {
+    for (ArtifactType type : ArtifactType.values())
+      for (boolean open : List.of(true, false)) {
+        FakeHttp http = lifecycleServer(type, 200, 200);
+        var result = invoke(http, "set_" + type.noun + "_open", Map.of("id", iri(type, LIFECYCLE_UUID), "open", open));
+
+        assertFalse(result.isError(), text(result));
+        assertTrue(text(result).contains("\"isOpen\":true"), text(result));
+        String path = "/" + type.pathSegment + "/" + LIFECYCLE_UUID;
+        assertEquals(List.of(
+            new Call("GET", path + "/details", null, null, ArtifactFormat.JSON, null),
+            new Call("PATCH", path, "{\"isOpen\":" + open + "}", ArtifactFormat.JSON_MERGE_PATCH,
+                ArtifactFormat.JSON, "\"graph-4\"")), http.calls);
+      }
+    assertEquals("application/merge-patch+json", ArtifactFormat.JSON_MERGE_PATCH.mediaType());
+    assertEquals(ArtifactFormat.YAML, ArtifactFormat.fromArgument("json_merge_patch"));
+  }
+
+  @Test void set_open_requires_a_boolean_before_any_request()
+  {
+    for (Object open : List.of("true", "false", 1, List.of(true))) {
+      FakeHttp http = lifecycleServer(ArtifactType.TEMPLATE, 200, 200);
+      assertTrue(invoke(http, "set_template_open", Map.of("id", TEMPLATE_IRI, "open", open)).isError(), open.toString());
+      assertTrue(http.calls.isEmpty(), open.toString());
+    }
+    FakeHttp http = lifecycleServer(ArtifactType.TEMPLATE, 200, 200);
+    assertTrue(invoke(http, "set_template_open", Map.of("id", TEMPLATE_IRI)).isError());
+    assertTrue(http.calls.isEmpty());
+  }
+
+  @Test void lifecycle_writes_report_a_refusal_without_re_reading()
+  {
+    Map<String, Map<String, Object>> writes = Map.of(
+        "publish_template", Map.of("id", TEMPLATE_IRI, "version", "1.0.0"),
+        "create_template_draft", Map.of("id", TEMPLATE_IRI, "version", "1.1.0", "folder_id", FOLDER),
+        "set_template_open", Map.of("id", TEMPLATE_IRI, "open", true));
+    for (int status : List.of(400, 403, 409, 412, 428, 503))
+      writes.forEach((name, args) -> {
+        FakeHttp http = refusingWrites(status);
+        assertRefused(invoke(http, name, args), status, name);
+        assertFalse(http.last().method().equals("GET"), name + " read again after a refusal: " + http.calls);
+      });
+    for (String name : List.of("publish_template", "set_template_open")) {
+      FakeHttp http = new FakeHttp(404, "{\"errorKey\":\"notFound\"}");
+      var result = invoke(http, name, writes.get(name));
+      assertTrue(result.isError() && text(result).contains("HTTP 404"), text(result));
+      assertEquals(1, http.calls.size(), name + " wrote after its read failed");
+    }
+  }
+
+  @Test void lifecycle_writes_fall_back_to_the_record_when_the_re_read_fails()
+  {
+    FakeHttp http = lifecycleServer(ArtifactType.TEMPLATE, 200, 404);
+    var published = invoke(http, "publish_template", Map.of("id", TEMPLATE_IRI, "version", "1.0.0"));
+    assertFalse(published.isError(), text(published));
+    assertTrue(text(published).contains("was published, but re-reading it returned HTTP 404"), text(published));
+
+    http = lifecycleServer(ArtifactType.TEMPLATE, 201, 404);
+    Map<String, Object> draft = Map.of("id", TEMPLATE_IRI, "version", "1.1.0", "folder_id", FOLDER);
+    var drafted = invoke(http, "create_template_draft", draft);
+    assertFalse(drafted.isError(), text(drafted));
+    assertTrue(text(drafted).contains(DRAFT_UUID) && text(drafted).contains("was created as a draft"), text(drafted));
+
+    http = new FakeHttp(201, "{}");
+    var unnamed = invoke(http, "create_template_draft", draft);
+    assertFalse(unnamed.isError(), text(unnamed));
+    assertTrue(text(unnamed).contains("names no identifier"), text(unnamed));
+    assertEquals(1, http.calls.size());
+  }
+
+  @Test void lifecycle_descriptions_state_what_cannot_be_undone_and_what_becomes_public()
+  {
+    FakeHttp http = new FakeHttp(200, "{}");
+    for (ArtifactType type : ArtifactType.values()) {
+      String open = tool(http, "set_" + type.noun + "_open").tool().description();
+      for (String phrase : List.of("WRITES", "CHANGES PUBLIC VISIBILITY", "without signing in", "Confirm with the user"))
+        assertTrue(open.contains(phrase), open);
+      if (type == ArtifactType.INSTANCE)
+        continue;
+      String publish = tool(http, "publish_" + type.noun).tool().description();
+      for (String phrase : List.of("WRITES", "PUBLISHING CANNOT BE UNDONE", "Confirm the", "latest version"))
+        assertTrue(publish.contains(phrase), publish);
+      String draft = tool(http, "create_" + type.noun + "_draft").tool().description();
+      for (String phrase : List.of("WRITES", "must be published and the latest", "at most one successor", "Confirm the"))
+        assertTrue(draft.contains(phrase), draft);
+    }
   }
 
   @Test void publish_value_constraint_fetches_etag_and_patches_publication()

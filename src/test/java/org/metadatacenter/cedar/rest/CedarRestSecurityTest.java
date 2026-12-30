@@ -84,9 +84,10 @@ final class CedarRestSecurityTest
       tools.put("get_" + type.noun + "_report", Map.of());
       if (type != ArtifactType.INSTANCE) {
         tools.put("get_" + type.noun + "_versions", Map.of());
+        tools.put("publish_" + type.noun, Map.of("version", "1.0.0"));
       }
+      tools.put("set_" + type.noun + "_open", Map.of("open", true));
     }
-    tools.put("publish_value_constraint", Map.of("version", "1.0.0"));
     tools.put("list_value_constraint_references", Map.of());
     return tools;
   }
@@ -154,6 +155,54 @@ final class CedarRestSecurityTest
       }
   }
 
+  /**
+   * The draft command takes its identifiers in a body, on a route of its own. No identifier may change
+   * that route or name an artifact outside the tool's collection.
+   */
+  @Test void a_draft_command_names_only_an_artifact_of_its_own_kind()
+  {
+    for (ArtifactType type : ArtifactType.values()) {
+      if (type == ArtifactType.INSTANCE)
+        continue;
+      String tool = "create_" + type.noun + "_draft";
+      List<String> ids = new ArrayList<>(HOSTILE_IDS);
+      for (ArtifactType other : ArtifactType.values())
+        if (other != type)
+          for (String prefix : List.of("", "https://repo.metadatacenter.org/", "https://repo.metadatacenter.net/"))
+            ids.add(prefix + other.pathSegment + "/" + UUID);
+      ids.add("folders/" + UUID);
+      ids.add("https://repo.metadatacenter.net/users?x=/" + type.pathSegment + "/" + UUID);
+      ids.add("https://repo.metadatacenter.net/users#/" + type.pathSegment + "/" + UUID);
+      for (String id : ids) {
+        CedarRestToolsTest.FakeHttp http = new CedarRestToolsTest.FakeHttp(201, "{}");
+        McpSchema.CallToolResult result = call(http, tool,
+            Map.of("id", id, "version", "1.1.0", "folder_id", "folders/" + UUID));
+        assertClean(tool, printable(id), result);
+        for (CedarRestToolsTest.Call sent : http.calls) {
+          assertEquals("/command/create-draft-artifact", sent.path());
+          String named = assertDoesNotThrowParse(sent.body()).get("@id").asText();
+          assertTrue(named.matches("(https?://[^/?#]+/)?" + type.pathSegment + "/" + UUID),
+              tool + " with id " + printable(id) + " named " + named);
+        }
+      }
+    }
+  }
+
+  @Test void a_draft_command_refuses_dot_segments_control_characters_and_non_folders()
+  {
+    for (String bad : List.of("..", ".", "%2e%2e", "..%2Fusers", "..\\x", "x\r\ny", "x\u0000",
+        "https://repo.metadatacenter.org/folders/../users", "https://repo.metadatacenter.org/templates/../users"))
+      for (String argument : List.of("id", "folder_id")) {
+        CedarRestToolsTest.FakeHttp http = new CedarRestToolsTest.FakeHttp(201, "{}");
+        Map<String, Object> args = new HashMap<>(Map.of(
+            "id", "templates/" + UUID, "version", "1.1.0", "folder_id", "folders/" + UUID));
+        args.put(argument, bad);
+        McpSchema.CallToolResult result = call(http, "create_template_draft", args);
+        assertTrue(result.isError(), argument + "=" + printable(bad) + " was accepted: " + text(result));
+        assertTrue(http.calls.isEmpty(), argument + "=" + printable(bad) + " sent " + http.calls);
+      }
+  }
+
   @Test void legitimate_ids_still_reach_their_canonical_route()
   {
     CedarRestToolsTest.FakeHttp http = new CedarRestToolsTest.FakeHttp(200, TEMPLATE_YAML);
@@ -208,6 +257,15 @@ final class CedarRestSecurityTest
       String payload = http.write().body();
       JsonNode parsed = assertDoesNotThrowParse(payload);
       assertEquals(1, parsed.size(), payload);
+      assertEquals(version, parsed.get("newVersion").asText(), payload);
+
+      http = new CedarRestToolsTest.FakeHttp(201, "{}");
+      result = call(http, "create_template_draft",
+          Map.of("id", "templates/" + UUID, "version", version, "folder_id", "folders/" + UUID));
+      assertFalse(result.isError(), text(result));
+      payload = http.write().body();
+      parsed = assertDoesNotThrowParse(payload);
+      assertEquals(4, parsed.size(), payload);
       assertEquals(version, parsed.get("newVersion").asText(), payload);
     }
   }
@@ -454,7 +512,7 @@ final class CedarRestSecurityTest
   {
     CedarRestToolsTest.FakeHttp http = new CedarRestToolsTest.FakeHttp(200, TEMPLATE_YAML);
     List<ArtifactCrudTools.RegisteredTool> tools = CedarRestMcpServer.tools(http, NO_KEY);
-    assertEquals(39, tools.size());
+    assertEquals(51, tools.size());
     assertTimeoutPreemptively(Duration.ofMinutes(2), () -> {
       for (ArtifactCrudTools.RegisteredTool tool : tools) {
         String name = tool.tool().name();
@@ -508,9 +566,10 @@ final class CedarRestSecurityTest
             args.remove("id");
           assertClean(tool, describe(artifact), call(new CedarRestToolsTest.FakeHttp(200, TEMPLATE_YAML), tool, args));
         }
-      for (String tool : List.of("get_template", "delete_template", "publish_value_constraint"))
+      for (String tool : List.of("get_template", "delete_template", "publish_value_constraint", "create_template_draft",
+          "set_template_open"))
         assertClean(tool, "a 5 MB id", call(new CedarRestToolsTest.FakeHttp(200, TEMPLATE_YAML), tool,
-            Map.of("id", huge, "version", huge)));
+            Map.of("id", huge, "version", huge, "folder_id", huge, "open", true)));
     });
   }
 
@@ -584,6 +643,8 @@ final class CedarRestSecurityTest
     args.put("id", collection + "/" + UUID);
     args.put("artifact", TEMPLATE_YAML);
     args.put("version", "1.0.0");
+    args.put("folder_id", "folders/" + UUID);
+    args.put("open", true);
     args.put("message", "hello");
     args.put("format", "yaml");
     return args;

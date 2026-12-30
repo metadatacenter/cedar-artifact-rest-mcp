@@ -5,7 +5,10 @@ Principles governing what belongs in `cedar-artifact-rest-mcp`. Read before addi
 ## Principle 1 — Artifacts and read-only resource search over one REST API
 
 This MCP wraps the CEDAR **resource server**. It manages templates, template elements,
-template fields, template instances and standalone value constraints.
+template fields, template instances and standalone value constraints. That covers an artifact's
+lifecycle: publishing a draft, starting its successor and opening it to the public. Each of these
+acts on one artifact the caller names. The draft command can also copy a template's instances in
+bulk, which its tool leaves out.
 
 Discovery is limited to `search_resources` (`GET /search`). Callers can find artifacts before
 they know an IRI. The server interprets search expressions, applies permissions and filters,
@@ -83,11 +86,25 @@ A non-2xx response is returned as a `CallToolResult` with `isError=true` carryin
 and the server's response body — not an MCP protocol error. The LLM can read it and react. The
 same applies to parse/convert failures.
 
-## Principle 6 — Writes are real; deletes are dangerous
+## Principle 6 — Writes are real; some cannot be undone
 
-`create` / `update` / `delete` mutate a live server. `delete_*` is **destructive and
-irreversible**; its description instructs confirming with the user first. The MCP can't enforce
-confirmation, so the tool surface makes the danger unmistakable. Reads and `validate_artifact` are
+`create` / `update` / `delete` and the lifecycle tools mutate a live server. Three effects outlast
+the call that caused them:
+
+- `delete_*` is **destructive and irreversible**.
+- `publish_*` is **irreversible**. A published version never returns to draft, and its content never
+  changes again.
+- `set_*_open` **changes public visibility**. It can be withdrawn, but a copy someone made while the
+  artifact was public cannot.
+
+Each description says so and instructs confirming with the user first. The MCP can't enforce
+confirmation, so the tool surface makes the danger unmistakable.
+
+Every write to an existing artifact asserts the revision it read, through `If-Match`, so a change made
+in between is refused rather than overwritten. The revision comes from the record the write changes.
+An update, a publication and a delete assert the artifact's own entity tag. `set_*_open` changes the
+resource record, so it asserts the tag of `/details`. The draft command creates a new artifact and
+takes no precondition. Reads and `validate_artifact` are
 side-effect-free.
 
 ## Principle 7 — Stateless; config and secrets from the environment

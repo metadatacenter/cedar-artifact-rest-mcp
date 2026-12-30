@@ -148,8 +148,9 @@ first.
 
 ## Tools
 
-The server registers **39 tools**. All five artifact kinds support create, fetch, update,
-delete, details and reports. An artifact travels in the
+The server registers **51 tools**. All five artifact kinds support create, fetch, update,
+delete, details, reports and public visibility. The four versioned kinds also support versions,
+publication and drafts. An artifact travels in the
 serialization it was written in and comes back in the one the caller asked for (see
 [DESIGN.md](./DESIGN.md) Principle 3): YAML by default, JSON with `format: json`. A non-2xx server
 response is surfaced as an error result carrying the status and body (errors are content, never
@@ -165,7 +166,10 @@ thrown).
 | Details | `get_template_details` · `get_element_details` · `get_field_details` · `get_instance_details` · `get_value_constraint_details` |
 | Reports | `get_template_report` · `get_element_report` · `get_field_report` · `get_instance_report` · `get_value_constraint_report` |
 | Versions | `get_template_versions` · `get_element_versions` · `get_field_versions` · `get_value_constraint_versions` |
-| Value constraints | `publish_value_constraint` (writes) · `list_value_constraint_references` |
+| Publish | `publish_template` · `publish_element` · `publish_field` · `publish_value_constraint` |
+| Next draft | `create_template_draft` · `create_element_draft` · `create_field_draft` · `create_value_constraint_draft` |
+| Public visibility | `set_template_open` · `set_element_open` · `set_field_open` · `set_instance_open` · `set_value_constraint_open` |
+| Value constraint use | `list_value_constraint_references` |
 | Validate | `validate_artifact` |
 | Diagnostics | `ping` |
 
@@ -272,6 +276,64 @@ Lists the versions the caller can read in the artifact's version series, newest 
 (`GET /{type}/{id}/versions`, JSON). Available for the four versioned schema artifact kinds
 (not instances). Read-only.
 
+### Lifecycle
+
+A template, element, field or value constraint begins as a draft. Publishing fixes its content
+under a version number. A published version changes only through a successor, which begins as a
+draft of its own.
+
+1. `create_template` stores a draft, and `update_template` edits it.
+2. `publish_template` publishes it at `1.0.0`. Its content can no longer change.
+3. `create_template_draft` starts `1.1.0` from the published version, under a new identifier.
+4. `update_template` and `publish_template` act on that new identifier.
+
+Instances have no versions and are never published. Public visibility is separate from
+publication. A draft can be public, and a published artifact stays private until it is opened.
+
+### `publish_{template,element,field,value_constraint}(id, version)`
+
+Publishes a draft (`PATCH /{type}/{id}/publication`). **Writes to the server and cannot be undone.**
+A published version never returns to draft, and its content can never be edited. Confirm with the
+user before calling. The artifact must be a draft, the latest version in its series and owned by the
+caller. `version` must not be lower than the draft's own. The identifier does not change. Returns the
+published artifact, re-read after the write.
+
+| Status | Meaning |
+|---|---|
+| `400` | The artifact is already published, or the version is invalid or too low. |
+| `403` | The caller does not own the artifact, or the deployment has disabled value constraint writes. |
+| `409` | A later version exists. |
+| `412` | The artifact changed while the tool was publishing it. Read it again before retrying. |
+| `503` | A terminology source could not be verified. The draft is unchanged. |
+
+### `create_{template,element,field,value_constraint}_draft(id, version, folder_id, propagate_sharing?)`
+
+Starts the next version of a published artifact (`POST /command/create-draft-artifact`). **Writes to
+the server.** The draft is a new artifact with its own `@id`, and the published version is unchanged.
+The source must be published, the latest version in its series and owned by the caller, who also needs
+write access to the folder. `version` must be higher than the published one. A published version has at
+most one successor, so a second call answers `409`. Use `get_*_versions` to find the draft that exists.
+
+`folder_id` takes `folders/<uuid>` or a full folder `@id` IRI. To keep the draft beside its source,
+take the last folder in `pathInfo` from `get_*_details`. The draft is unshared unless
+`propagate_sharing` is `true`, which copies the source's sharing settings. Returns the new draft.
+
+The server's command can also copy a template's instances into a new folder and accept an identifier
+chosen by the caller. The tool offers neither. The first writes many artifacts from one call, and
+the server assigns identifiers.
+
+### `set_{template,element,field,instance,value_constraint}_open(id, open)`
+
+Changes whether an artifact is public in OpenView (`PATCH /{type}/{id}` with `{"isOpen": …}`).
+**Writes to the server and changes public visibility.** With `open: true`, anyone can read the
+artifact without signing in. Confirm with the user before calling, and check an instance for personal
+or confidential answers first. `open: false` withdraws access from then on. It cannot recall a copy
+someone already made, and the artifact stays public while a folder that contains it is open.
+
+The caller needs permission to manage OpenView on the artifact. `canMakeOpen` and `canMakeNotOpen` in
+`get_*_details` report it. Returns the updated metadata record as JSON. The content, version and
+publication status do not change.
+
 ### `validate_artifact(artifact)`
 
 Validates an artifact through `POST /artifact-validations/{resource_type}` and returns the
@@ -325,8 +387,8 @@ Set in the MCP client's config (e.g. `~/.claude.json`), never in source or chat:
   and literal `.` or `..` path segments. Ping reports an invalid target if Java cannot parse a
   server host or if an IPv6 address includes a local interface identifier.
 
-**Restart the MCP client after configuration changes or a jar rebuild.** An existing process
-keeps its startup configuration and build. Run `ping` again before writing.
+**[Restart the MCP client](https://github.com/metadatacenter/cedar-development/blob/develop/ops/MCP-RUNBOOK.md#restart-after-rebuilds-or-configuration-changes)
+after a configuration change or a jar rebuild**, and run `ping` again before writing.
 
 Every request goes only to the scheme and authority of `CEDAR_BASE_URL`. A redirect is reported
 as an error and never followed, so the key cannot travel to another origin. A whole exchange must
@@ -337,11 +399,15 @@ from every error message and error body before the caller sees it.
 
 ```bash
 # Java 21
-./mvnw -Pnullaway clean compile   # null-safety check
 ./mvnw test                       # fake transport and loopback-only HTTP tests
-./mvnw verify                     # also package the jar and test JSON-RPC over stdio
-./mvnw package                    # build the shaded jar and stable target/cedar-artifact-rest-mcp.jar copy
+./mvnw package                    # also build target/cedar-artifact-rest-mcp.jar
+./mvnw verify                     # also test JSON-RPC over stdio
+./mvnw clean verify -Pnullaway    # the same, with the null-safety check
 ```
+
+`cedarcli build java` builds the jar too. The
+[MCP servers runbook](https://github.com/metadatacenter/cedar-development/blob/develop/ops/MCP-RUNBOOK.md#build) covers
+building, jar names and conventions for all four CEDAR servers.
 
 ### Testing Against a Real Server
 
@@ -350,4 +416,4 @@ suite, in `cedar-development/ops/e2e/rest/suites/mcp.mjs`, starts `target/cedar-
 over stdio as the first test user. It takes canned templates from the sibling `cedar-artifact-library`
 checkout through `validate_artifact`, `create_template`, `get_template` and `delete_template`, and one
 template through `update_template`. Each step is confirmed through the resource server. The suite
-fails when the jar is older than its sources, so run `mvn package` before the smoke.
+fails when the jar is older than its sources, so rebuild it before the smoke.

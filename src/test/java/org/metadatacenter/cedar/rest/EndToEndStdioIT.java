@@ -102,7 +102,10 @@ final class EndToEndStdioIT
         for (String verb : List.of("get", "create", "update", "delete"))
           assertTrue(names.contains(verb + "_" + noun),
               "missing " + verb + "_" + noun + "; got " + names);
-      assertTrue(names.contains("publish_value_constraint"), "missing publish_value_constraint; got " + names);
+      for (String noun : List.of("template", "element", "field", "value_constraint"))
+        for (String name : List.of("publish_" + noun, "create_" + noun + "_draft", "set_" + noun + "_open"))
+          assertTrue(names.contains(name), "missing " + name + "; got " + names);
+      assertTrue(names.contains("set_instance_open"), "missing set_instance_open; got " + names);
       assertTrue(names.contains("list_value_constraint_references"), "missing list_value_constraint_references; got " + names);
       assertTrue(names.contains("search_resources"), "missing search_resources; got " + names);
       assertTrue(names.contains("validate_artifact"), "missing validate_artifact; got " + names);
@@ -113,7 +116,7 @@ final class EndToEndStdioIT
         if (!"instance".equals(noun))
           assertTrue(names.contains("get_" + noun + "_versions"), "missing get_" + noun + "_versions; got " + names);
       }
-      assertEquals(39, names.size(), "unexpected registered tools: " + names);
+      assertEquals(51, names.size(), "unexpected registered tools: " + names);
 
       assertEquals("pong: it (cedar-artifact-rest-mcp " + version + ") CEDAR target: "
           + "http://127.0.0.1:1 (explicit CEDAR_BASE_URL)", ping(stdin, stdout, stderr, 3, "it"));
@@ -220,6 +223,74 @@ final class EndToEndStdioIT
   }
 
   /**
+   * A template's lifecycle over the real transports: publish the draft, open it to the public, then
+   * start its next draft. The stub answers as the resource server does, with a folder record for each
+   * write, and records the method, route, media type and precondition of every request.
+   */
+  @Test void shaded_jar_publishes_opens_and_drafts_a_template_against_a_loopback_server() throws Exception
+  {
+    String published = "https://repo.metadatacenter.org/templates/11111111-1111-4111-8111-111111111111";
+    String draft = "https://repo.metadatacenter.org/templates/22222222-2222-4222-8222-222222222222";
+    String folder = "folders/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    List<String> requests = new CopyOnWriteArrayList<>();
+    HttpServer stub = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    stub.createContext("/", exchange -> {
+      try (exchange) {
+        String method = exchange.getRequestMethod();
+        String path = exchange.getRequestURI().toASCIIString();
+        String sent = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        requests.add(method + " " + path + (method.equals("GET") ? "" : " "
+            + exchange.getRequestHeaders().getFirst("Content-Type") + " "
+            + exchange.getRequestHeaders().getFirst("If-Match") + " " + sent));
+        boolean details = path.endsWith("/details");
+        boolean drafting = path.equals("/command/create-draft-artifact");
+        String id = drafting || path.contains("22222222") ? draft : published;
+        String answer = method.equals("GET") && !details
+            ? "type: template\nname: Demo\nid: " + id + "\n"
+            : "{\"@id\":\"" + id + "\",\"isOpen\":" + sent.contains("true") + "}";
+        byte[] bytes = answer.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("ETag", details ? "\"graph-4\"" : "\"3-yaml-compact-v2\"");
+        exchange.sendResponseHeaders(drafting ? 201 : 200, bytes.length);
+        exchange.getResponseBody().write(bytes);
+      }
+    });
+    stub.start();
+    try {
+      ProcessBuilder builder = jarProcess();
+      builder.environment().put("CEDAR_BASE_URL", "http://127.0.0.1:" + stub.getAddress().getPort());
+      builder.environment().put("CEDAR_API_KEY", "stdio-test-only");
+      Process server = builder.start();
+      StringBuilder stderr = drainStderr(server);
+      try (Writer stdin = server.outputWriter(StandardCharsets.UTF_8);
+           BufferedReader stdout = server.inputReader(StandardCharsets.UTF_8)) {
+        initialize(stdin, stdout, stderr);
+        assertEquals("type: template\nname: Demo\nid: " + published + "\n", call(stdin, stdout, stderr, 2,
+            "publish_template", Map.of("id", published, "version", "1.0.0"), false));
+        assertEquals("{\"@id\":\"" + published + "\",\"isOpen\":true}", call(stdin, stdout, stderr, 3,
+            "set_template_open", Map.of("id", published, "open", true), false));
+        assertEquals("type: template\nname: Demo\nid: " + draft + "\n", call(stdin, stdout, stderr, 4,
+            "create_template_draft", Map.of("id", published, "version", "1.1.0", "folder_id", folder), false));
+
+        String route = "/templates/11111111-1111-4111-8111-111111111111";
+        assertEquals(List.of(
+            "GET " + route + "?compact=true",
+            "PATCH " + route + "/publication application/json \"3-yaml-compact-v2\" {\"newVersion\":\"1.0.0\"}",
+            "GET " + route + "?compact=true",
+            "GET " + route + "/details",
+            "PATCH " + route + " application/merge-patch+json \"graph-4\" {\"isOpen\":true}",
+            "POST /command/create-draft-artifact application/json null {\"@id\":\"templates/11111111-1111-4111-8111-"
+                + "111111111111\",\"newVersion\":\"1.1.0\",\"folderId\":\"" + folder + "\",\"propagateSharing\":false}",
+            "GET /templates/22222222-2222-4222-8222-222222222222?compact=true"), requests);
+        assertFalse(snapshot(stderr).contains("stdio-test-only"));
+      } finally {
+        stop(server);
+      }
+    } finally {
+      stub.stop(0);
+    }
+  }
+
+  /**
    * Hostile calls over the real transport: an identifier that climbs out of its collection,
    * arguments of the wrong shape or missing, a YAML alias bomb, deeply nested JSON and an unknown
    * tool. Each must be answered, as an error result or a protocol error, and the server must still
@@ -249,6 +320,9 @@ final class EndToEndStdioIT
         "{\"name\":\"create_template\",\"arguments\":{\"artifact\":" + jackson.writeValueAsString(bomb.toString()) + "}}",
         "{\"name\":\"validate_artifact\",\"arguments\":{\"artifact\":" + jackson.writeValueAsString(deepJson) + "}}",
         "{\"name\":\"publish_value_constraint\",\"arguments\":{\"id\":\"value-constraints/x\",\"version\":7}}",
+        "{\"name\":\"create_template_draft\",\"arguments\":{\"id\":\"template-fields/../users\",\"version\":\"1.1.0\","
+            + "\"folder_id\":\"folders/x\"}}",
+        "{\"name\":\"set_template_open\",\"arguments\":{\"id\":\"templates/x\",\"open\":\"true\"}}",
         "{\"name\":\"no_such_tool\",\"arguments\":{}}");
 
     try (Writer stdin = new OutputStreamWriter(server.getOutputStream(), StandardCharsets.UTF_8)) {
@@ -308,8 +382,14 @@ final class EndToEndStdioIT
   private String search(Writer stdin, BufferedReader stdout, StringBuilder stderr, int id,
       Map<String, Object> args, boolean expectError) throws Exception
   {
+    return call(stdin, stdout, stderr, id, "search_resources", args, expectError);
+  }
+
+  private String call(Writer stdin, BufferedReader stdout, StringBuilder stderr, int id, String tool,
+      Map<String, Object> args, boolean expectError) throws Exception
+  {
     send(stdin, jackson.writeValueAsString(Map.of("jsonrpc", "2.0", "id", id, "method", "tools/call",
-        "params", Map.of("name", "search_resources", "arguments", args))));
+        "params", Map.of("name", tool, "arguments", args))));
     JsonNode answer = readResponse(stdout, stderr);
     assertEquals(id, answer.path("id").asInt(), answer.toString());
     assertEquals(expectError, answer.at("/result/isError").asBoolean(!expectError), answer.toString());

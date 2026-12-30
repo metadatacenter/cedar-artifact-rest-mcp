@@ -13,11 +13,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
+import java.util.regex.Pattern;
 
 /**
- * Builds the CRUD tools — {@code get / create / update / delete} for each {@link ArtifactType} —
- * against a {@link CedarHttp}. The five artifact kinds differ only by path segment and tool noun,
- * so the tools are generated rather than written out as 20 near-identical classes; the server
+ * Builds the tools that act on one artifact, for each {@link ArtifactType}, against a
+ * {@link CedarHttp}: {@code get / create / update / delete}, the details, report and version reads, and
+ * the lifecycle writes that publish a draft, start the next draft and open an artifact to the public. The five artifact kinds differ only by path segment and tool noun,
+ * so the tools are generated rather than written out as near-identical classes; the server
  * registers them in a loop.
  *
  * <p>Conventions: artifact selectors use type/uuid; document IDs remain IRIs. An artifact travels in the
@@ -68,6 +70,9 @@ final class ArtifactCrudTools
       McpSchema.Tool tool,
       BiFunction<McpSyncServerExchange, McpSchema.CallToolRequest, McpSchema.CallToolResult> handler) {}
 
+  private static final Pattern UUID_ONLY =
+      Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+
   private ArtifactCrudTools() {}
 
   static List<RegisteredTool> all(CedarHttp http)
@@ -82,9 +87,11 @@ final class ArtifactCrudTools
       tools.add(reportTool(type, http));
       if (type != ArtifactType.INSTANCE) {
         tools.add(versionsTool(type, http));
+        tools.add(publishTool(type, http));
+        tools.add(createDraftTool(type, http));
       }
+      tools.add(setOpenTool(type, http));
     }
-    tools.add(publishValueConstraintTool(http));
     tools.add(listValueConstraintReferencesTool(http));
     return tools;
   }
@@ -263,7 +270,7 @@ final class ArtifactCrudTools
           }
           if (!response.isSuccess())
             return serverError(response);
-          return refetch(type, id, http, wanted(args), response);
+          return refetch(type, id, http, wanted(args), response, "updated");
         };
 
     return new RegisteredTool(tool, handler);
@@ -308,25 +315,27 @@ final class ArtifactCrudTools
   }
 
   /**
-   * Answer an update with the stored artifact, fetched after the write. The PUT itself answers with
-   * the folder record rather than the artifact, so returning that would make update the one tool in
-   * the surface whose result is not the artifact it just wrote. If the fetch fails the write still
+   * Answer an update, a publication or a new draft with the stored artifact, fetched after the write.
+   * Each of those requests answers with the folder record rather than the artifact, so returning that
+   * would leave the caller without the artifact it just wrote. If the fetch fails the write still
    * happened, so the folder record is returned instead, with what went wrong.
+   *
+   * @param done what the write did to the artifact, as a past participle for the fallback note
    */
   private static McpSchema.CallToolResult refetch(ArtifactType type, String id, CedarHttp http,
-      ArtifactFormat format, CedarHttp.CedarResponse writeResponse)
+      ArtifactFormat format, CedarHttp.CedarResponse writeResponse, String done)
   {
     CedarHttp.CedarResponse fetched;
     try {
       fetched = http.request("GET", readPath(type, id, format, true), null, null, format);
     } catch (RuntimeException e) {
-      return success(writeResponse.body() + "\n\nNote: the " + type.noun + " was updated, but "
+      return success(writeResponse.body() + "\n\nNote: the " + type.noun + " was " + done + ", but "
           + "re-reading it failed (" + e.getMessage() + "), so the server's write response is "
           + "returned in its place.");
     }
     if (fetched.isSuccess())
       return success(fetched.body());
-    return success(writeResponse.body() + "\n\nNote: the " + type.noun + " was updated, but "
+    return success(writeResponse.body() + "\n\nNote: the " + type.noun + " was " + done + ", but "
         + "re-reading it returned HTTP " + fetched.status() + ", so the server's write response is "
         + "returned in its place.");
   }
@@ -455,25 +464,37 @@ final class ArtifactCrudTools
     return response.isSuccess() ? success(response.body()) : serverError(response);
   }
 
-  // ---------------------------------------------------------------- value constraint lifecycle & usage
+  // ---------------------------------------------------------------- publish, next draft, OpenView
 
-  private static RegisteredTool publishValueConstraintTool(CedarHttp http)
+  private static RegisteredTool publishTool(ArtifactType type, CedarHttp http)
   {
     Map<String, Object> properties = new LinkedHashMap<>();
-    properties.put("id", idProperty(ArtifactType.VALUE_CONSTRAINT));
+    properties.put("id", idProperty(type));
     properties.put("version", Map.of(
         "type", "string",
-        "description", "Semantic version to publish the draft under, e.g. '1.0.0'."));
+        "description", "Semantic version to publish the draft under, e.g. '1.0.0'. It must not be lower than "
+            + "the draft's own version."));
     properties.put("format", formatProperty());
 
     Map<String, Object> schema = ToolSchemas.object(properties, List.of("id", "version"));
 
-    McpSchema.Tool tool = McpSchema.Tool.builder("publish_value_constraint", schema)
-        .title("Publish a draft CEDAR value constraint")
+    McpSchema.Tool tool = McpSchema.Tool.builder("publish_" + type.noun, schema)
+        .title("Publish a draft CEDAR " + type.noun)
         .description(
-            "Publishes a draft CEDAR value constraint at the requested semantic version (PATCH "
-                + "/value-constraints/{id}/publication with If-Match). Published revisions are immutable "
-                + "and can be bound by fields. WRITES to the server.")
+            "Publishes a draft CEDAR " + type.noun + " at the requested semantic version (PATCH /"
+                + type.pathSegment + "/{id}/publication with If-Match). WRITES to the server. "
+                + "PUBLISHING CANNOT BE UNDONE: a published version never returns to draft and its content "
+                + "can never be edited. Confirm the " + type.noun + " and the version with the user before "
+                + "calling. The " + type.noun + " must be a draft and the latest version in its series, "
+                + "and the caller must own it. The version must not be lower than the draft's own; read "
+                + "that with get_" + type.noun + "_details. To change a published " + type.noun
+                + ", start its next version with create_" + type.noun + "_draft. Publishing does not make "
+                + "the " + type.noun + " public; set_" + type.noun + "_open does that. The id stays the "
+                + "same. Returns the published " + type.noun + " as compact, read-only YAML, or as JSON "
+                + "only if you pass format: json."
+                + (type == ArtifactType.VALUE_CONSTRAINT
+                    ? " Fields can bind only a published value constraint. Definition writes may be disabled."
+                    : ""))
         .build();
 
     BiFunction<McpSyncServerExchange, McpSchema.CallToolRequest, McpSchema.CallToolResult> handler =
@@ -481,29 +502,178 @@ final class ArtifactCrudTools
           Map<String, Object> args = args(request);
           String id = str(args, "id");
           if (id == null || id.isBlank())
-            return error("id is required (type/uuid or the value constraint's full @id IRI)");
+            return error("id is required (type/uuid or the artifact's full @id IRI)");
           String version = str(args, "version");
           if (version == null || version.isBlank())
             return error("version is required (e.g. '1.0.0')");
           CedarHttp.CedarResponse response;
           try {
-            CedarHttp.CedarResponse current = readForPrecondition(ArtifactType.VALUE_CONSTRAINT, id, http);
+            CedarHttp.CedarResponse current = readForPrecondition(type, id, http);
             if (!current.isSuccess())
               return serverError(current);
             String payload = ArtifactCodec.compactJson(
                 JsonNodeFactory.instance.objectNode().put("newVersion", version));
-            response = http.request("PATCH", idPath(ArtifactType.VALUE_CONSTRAINT, id) + "/publication",
+            response = http.request("PATCH", idPath(type, id) + "/publication",
                 payload, ArtifactFormat.JSON, ArtifactFormat.JSON, current.etag());
           } catch (RuntimeException e) {
             return error(e.getMessage());
           }
           if (!response.isSuccess())
             return serverError(response);
-          return refetch(ArtifactType.VALUE_CONSTRAINT, id, http, wanted(args), response);
+          return refetch(type, id, http, wanted(args), response, "published");
         };
 
     return new RegisteredTool(tool, handler);
   }
+
+  /**
+   * Starts the next draft of a published artifact. The command also takes a folder name, which copies
+   * a template's instances in bulk, and an identifier for the new draft. Neither is offered: the first
+   * writes any number of artifacts from one call, and the second would take identity from the server.
+   */
+  private static RegisteredTool createDraftTool(ArtifactType type, CedarHttp http)
+  {
+    Map<String, Object> properties = new LinkedHashMap<>();
+    properties.put("id", Map.of("type", "string", "description",
+        "The published " + type.noun + " to draft from, as a " + type.pathSegment + "/<uuid> selector or its "
+            + "full CEDAR @id IRI."));
+    properties.put("version", Map.of(
+        "type", "string",
+        "description", "Semantic version of the new draft, e.g. '1.1.0'. It must be higher than the "
+            + "published version."));
+    properties.put("folder_id", Map.of("type", "string", "description",
+        "Folder that receives the draft, as a folders/<uuid> selector or full CEDAR folder @id IRI. To keep "
+            + "it beside the published version, use the last folder in pathInfo from get_" + type.noun
+            + "_details."));
+    properties.put("propagate_sharing", Map.of(
+        "type", "boolean",
+        "default", false,
+        "description",
+        "True copies the published version's sharing settings to the draft. False, the default, leaves the "
+            + "draft unshared."));
+    properties.put("format", formatProperty());
+
+    Map<String, Object> schema = ToolSchemas.object(properties, List.of("id", "version", "folder_id"));
+
+    McpSchema.Tool tool = McpSchema.Tool.builder("create_" + type.noun + "_draft", schema)
+        .title("Start the next draft of a published CEDAR " + type.noun)
+        .description(
+            "Creates the next draft version of a published CEDAR " + type.noun + " (POST "
+                + "/command/create-draft-artifact). WRITES to the server. The draft is a new artifact with "
+                + "its own @id, holding a copy of the published content; the published version is left as it "
+                + "is. Use it to change a published " + type.noun + ", which cannot be edited itself. The "
+                + "source must be published and the latest version in its series, the caller must own it and "
+                + "be able to write to the target folder, and the new version must be higher than the "
+                + "published one. A published version has at most one successor, so the server refuses a "
+                + "second call with 409; find the existing draft with get_" + type.noun + "_versions. "
+                + "Confirm the version and folder with the user. Returns the new draft as compact, read-only "
+                + "YAML, or as JSON only if you pass format: json. Edit it by its new id with update_"
+                + type.noun + ", then publish it with publish_" + type.noun + "."
+                + (type == ArtifactType.VALUE_CONSTRAINT ? " Definition writes may be disabled." : "")
+                + (type == ArtifactType.TEMPLATE
+                    ? " Instances of the published version are not copied and keep naming it." : ""))
+        .build();
+
+    BiFunction<McpSyncServerExchange, McpSchema.CallToolRequest, McpSchema.CallToolResult> handler =
+        (exchange, request) -> {
+          Map<String, Object> args = args(request);
+          String id = str(args, "id");
+          if (id == null || id.isBlank())
+            return error("id is required (type/uuid or the artifact's full @id IRI)");
+          String version = str(args, "version");
+          if (version == null || version.isBlank())
+            return error("version is required (e.g. '1.1.0')");
+          if (args.get("folder_id") == null)
+            return error("folder_id is required (folders/<uuid> or the folder's full @id IRI)");
+          Object propagate = args.get("propagate_sharing");
+          if (propagate != null && !(propagate instanceof Boolean))
+            return error("propagate_sharing must be true or false");
+          CedarHttp.CedarResponse response;
+          try {
+            String payload = ArtifactCodec.compactJson(JsonNodeFactory.instance.objectNode()
+                .put("@id", bodySelector(type, id))
+                .put("newVersion", version)
+                .put("folderId", folderSelector(args.get("folder_id")))
+                .put("propagateSharing", Boolean.TRUE.equals(propagate)));
+            response = http.request("POST", "/command/create-draft-artifact",
+                payload, ArtifactFormat.JSON, ArtifactFormat.JSON);
+          } catch (RuntimeException e) {
+            return error(e.getMessage());
+          }
+          if (!response.isSuccess())
+            return serverError(response);
+          String draftId;
+          try {
+            draftId = ArtifactCodec.identifierOf(response.body());
+          } catch (RuntimeException e) {
+            draftId = null;
+          }
+          if (draftId == null)
+            return success(response.body() + "\n\nNote: the draft was created, but the server's response "
+                + "names no identifier, so it could not be read back.");
+          return refetch(type, draftId, http, wanted(args), response, "created as a draft");
+        };
+
+    return new RegisteredTool(tool, handler);
+  }
+
+  private static RegisteredTool setOpenTool(ArtifactType type, CedarHttp http)
+  {
+    Map<String, Object> properties = new LinkedHashMap<>();
+    properties.put("id", idProperty(type));
+    properties.put("open", Map.of(
+        "type", "boolean",
+        "description", "True makes the " + type.noun + " public in OpenView. False withdraws it."));
+
+    Map<String, Object> schema = ToolSchemas.object(properties, List.of("id", "open"));
+
+    McpSchema.Tool tool = McpSchema.Tool.builder("set_" + type.noun + "_open", schema)
+        .title("Open a CEDAR " + type.noun + " to the public, or withdraw it")
+        .description(
+            "Changes whether a CEDAR " + type.noun + " is public in OpenView (PATCH /" + type.pathSegment
+                + "/{id} with isOpen and If-Match). WRITES to the server and CHANGES PUBLIC VISIBILITY: "
+                + "with open: true, anyone can read the " + type.noun + " without signing in. "
+                + (type == ArtifactType.INSTANCE
+                    ? "An instance can hold personal or confidential answers, so check what it contains first. "
+                    : "")
+                + "Confirm with the user before calling. open: false withdraws access from then on and "
+                + "cannot recall a copy someone already made. An artifact inside an open folder stays public "
+                + "until that folder is withdrawn too; pathInfo in get_" + type.noun
+                + "_details shows which folders are open. The caller needs permission to manage OpenView on the " + type.noun
+                + ", which canMakeOpen and canMakeNotOpen in the details report. The content, the version and "
+                + "the publication status do not change. Returns the updated metadata record as JSON.")
+        .build();
+
+    BiFunction<McpSyncServerExchange, McpSchema.CallToolRequest, McpSchema.CallToolResult> handler =
+        (exchange, request) -> {
+          Map<String, Object> args = args(request);
+          String id = str(args, "id");
+          if (id == null || id.isBlank())
+            return error("id is required (type/uuid or the artifact's full @id IRI)");
+          if (!(args.get("open") instanceof Boolean open))
+            return error("open is required and must be true or false");
+          CedarHttp.CedarResponse response;
+          try {
+            // isOpen belongs to the graph record, whose revision the details carry; the artifact's own
+            // entity tag counts a different revision and does not satisfy this precondition.
+            CedarHttp.CedarResponse current =
+                http.request("GET", idPath(type, id) + "/details", null, null, ArtifactFormat.JSON);
+            if (!current.isSuccess())
+              return serverError(current);
+            String payload = ArtifactCodec.compactJson(
+                JsonNodeFactory.instance.objectNode().put("isOpen", open.booleanValue()));
+            response = http.request("PATCH", idPath(type, id), payload, ArtifactFormat.JSON_MERGE_PATCH,
+                ArtifactFormat.JSON, current.etag());
+          } catch (RuntimeException e) {
+            return error(e.getMessage());
+          }
+          return response.isSuccess() ? success(response.body()) : serverError(response);
+        };
+
+    return new RegisteredTool(tool, handler);
+  }
+
+  // ---------------------------------------------------------------- value constraint usage
 
   private static RegisteredTool listValueConstraintReferencesTool(CedarHttp http)
   {
@@ -619,7 +789,13 @@ final class ArtifactCrudTools
   {
     if (!args.containsKey("folder_id") || args.get("folder_id") == null)
       return "/" + type.pathSegment;
-    Object raw = args.get("folder_id");
+    return "/" + type.pathSegment + "?folder_id="
+        + URLEncoder.encode(folderSelector(args.get("folder_id")), StandardCharsets.UTF_8);
+  }
+
+  /** The folder a write names, checked and in the short typed form where it has one. */
+  private static String folderSelector(@Nullable Object raw)
+  {
     if (!(raw instanceof String folderId))
       throw new IllegalArgumentException("folder_id must be a string (folders/<uuid> or full folder @id IRI)");
     if (folderId.isBlank())
@@ -628,7 +804,7 @@ final class ArtifactCrudTools
     String selector = CedarResourceAddress.selector(folderId);
     if (!selector.contains("://") && selector.contains("/") && !selector.startsWith("folders/"))
       throw new IllegalArgumentException("Expected a folders/<uuid> selector or full folder @id IRI");
-    return "/" + type.pathSegment + "?folder_id=" + URLEncoder.encode(selector, StandardCharsets.UTF_8);
+    return selector;
   }
 
   private static void requireAddressableFolder(String folderId)
@@ -718,7 +894,7 @@ final class ArtifactCrudTools
   /**
    * Read an artifact for the entity tag a write must assert against.
    *
-   * <p>CEDAR answers 428 to an update or a delete that carries no {@code If-Match}, so a write costs
+   * <p>CEDAR answers 428 to an update, a publication or a delete that carries no {@code If-Match}, so a write costs
    * a read first. The compact YAML form is read because it is the smallest of the three, and the
    * body is discarded: CEDAR reads the revision out of whichever representation's tag it is given,
    * so {@code "3-yaml-compact-v2"} asserts revision 3 exactly as {@code "3"} does.
@@ -735,6 +911,28 @@ final class ArtifactCrudTools
     if (!selector.contains("://") && selector.contains("/") && !selector.startsWith(type.pathSegment + "/"))
       throw new IllegalArgumentException("Expected a " + type.pathSegment + "/<uuid> selector");
     return "/" + type.pathSegment + "/" + URLEncoder.encode(CedarResourceAddress.pathId(id), StandardCharsets.UTF_8);
+  }
+
+  /**
+   * An artifact identifier for a command body. A route states the collection it addresses, but a
+   * command body does not, so an identifier of another kind would otherwise act on that kind. One is
+   * accepted only as a {@code <collection>/<uuid>} selector, a bare UUID, or an absolute IRI whose
+   * path runs through this type's collection.
+   */
+  private static String bodySelector(ArtifactType type, String id)
+  {
+    requireAddressable(type, id);
+    String selector = CedarResourceAddress.selector(id);
+    if (UUID_ONLY.matcher(selector).matches())
+      return type.pathSegment + "/" + selector;
+    boolean ofThisType = selector.contains("://")
+        ? selector.matches("https?://[^/?#]+/(?:[^?#]*/)?" + type.pathSegment + "/[^/?#]+")
+        : selector.startsWith(type.pathSegment + "/")
+            && UUID_ONLY.matcher(selector.substring(type.pathSegment.length() + 1)).matches();
+    if (!ofThisType)
+      throw new IllegalArgumentException("Expected a " + type.pathSegment + "/<uuid> selector or the "
+          + type.noun + "'s full @id IRI");
+    return selector;
   }
 
   /**
