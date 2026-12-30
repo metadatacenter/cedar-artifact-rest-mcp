@@ -74,18 +74,20 @@ final class CedarRestToolsTest
     Call first() { return calls.get(0); }
   }
 
-  @Test void registers_forty_eight_artifact_tools_plus_validate()
+  @Test void registers_fifty_two_artifact_tools_plus_validate()
   {
     var names = ArtifactCrudTools.all(new FakeHttp(200, "{}")).stream().map(rt -> rt.tool().name()).toList();
-    assertEquals(48, names.size(), "7 tools x 5 types + 3 version tools x 4 types + references; got " + names);
+    assertEquals(52, names.size(), "7 tools x 5 types + 4 version tools x 4 types + references; got " + names);
     for (String op : List.of("get", "create", "update", "delete"))
       for (String noun : List.of("template", "element", "field", "instance", "value_constraint"))
         assertTrue(names.contains(op + "_" + noun), "missing " + op + "_" + noun + "; got " + names);
     for (String noun : List.of("template", "element", "field", "value_constraint"))
-      for (String name : List.of("publish_" + noun, "create_" + noun + "_draft", "set_" + noun + "_open"))
+      for (String name : List.of("publish_" + noun, "renumber_" + noun + "_draft", "create_" + noun + "_draft",
+          "set_" + noun + "_open"))
         assertTrue(names.contains(name), "missing " + name + "; got " + names);
     assertTrue(names.contains("set_instance_open"));
-    assertFalse(names.contains("publish_instance") || names.contains("create_instance_draft"),
+    assertFalse(names.contains("publish_instance") || names.contains("renumber_instance_draft")
+        || names.contains("create_instance_draft"),
         "instances are not versioned; got " + names);
     assertTrue(names.contains("list_value_constraint_references"));
     assertEquals("validate_artifact", ValidateArtifactTool.create(new FakeHttp(200, "{}")).tool().name());
@@ -796,6 +798,48 @@ final class CedarRestToolsTest
     }
   }
 
+  @Test void renumber_draft_asserts_the_artifact_revision_and_returns_the_renumbered_artifact()
+  {
+    for (ArtifactType type : VERSIONED) {
+      FakeHttp http = lifecycleServer(type, 200, 200);
+      var result = invoke(http, "renumber_" + type.noun + "_draft",
+          Map.of("id", iri(type, LIFECYCLE_UUID), "version", "2.0.0"));
+
+      assertFalse(result.isError(), text(result));
+      assertEquals("type: " + type.noun + "\nname: Stored\n", text(result));
+      String read = "/" + type.pathSegment + "/" + LIFECYCLE_UUID + "?compact=true";
+      assertEquals(List.of(
+          new Call("GET", read, null, null, ArtifactFormat.YAML, null),
+          new Call("PATCH", "/" + type.pathSegment + "/" + LIFECYCLE_UUID + "/version",
+              "{\"newVersion\":\"2.0.0\"}", ArtifactFormat.JSON, ArtifactFormat.JSON, ETAG),
+          new Call("GET", read, null, null, ArtifactFormat.YAML, null)), http.calls);
+    }
+
+    FakeHttp jsonHttp = lifecycleServer(ArtifactType.TEMPLATE, 200, 200);
+    var jsonResult = invoke(jsonHttp, "renumber_template_draft",
+        Map.of("id", "templates/" + LIFECYCLE_UUID, "version", "2.0.0", "format", "json"));
+    assertFalse(jsonResult.isError(), text(jsonResult));
+    assertEquals(ArtifactFormat.JSON, jsonHttp.last().accept());
+    assertEquals("/templates/" + LIFECYCLE_UUID, jsonHttp.last().path());
+    assertTrue(ArtifactCrudTools.all(jsonHttp).stream()
+        .noneMatch(rt -> rt.tool().name().equals("renumber_instance_draft")));
+  }
+
+  @Test void renumber_draft_refuses_missing_or_wrong_type_arguments_before_any_request()
+  {
+    for (Map<String, Object> bad : List.<Map<String, Object>>of(
+        Map.of("version", "2.0.0"),
+        Map.of("id", "   ", "version", "2.0.0"),
+        Map.of("id", "templates/" + LIFECYCLE_UUID),
+        Map.of("id", "templates/" + LIFECYCLE_UUID, "version", " "),
+        Map.of("id", "template-fields/" + LIFECYCLE_UUID, "version", "2.0.0"))) {
+      FakeHttp http = lifecycleServer(ArtifactType.TEMPLATE, 200, 200);
+      var result = invoke(http, "renumber_template_draft", bad);
+      assertTrue(result.isError(), bad + ": " + text(result));
+      assertTrue(http.calls.isEmpty(), bad + " sent " + http.calls);
+    }
+  }
+
   @Test void create_draft_names_the_source_and_folder_and_returns_the_new_draft()
   {
     for (ArtifactType type : VERSIONED)
@@ -887,6 +931,7 @@ final class CedarRestToolsTest
   {
     Map<String, Map<String, Object>> writes = Map.of(
         "publish_template", Map.of("id", TEMPLATE_IRI, "version", "1.0.0"),
+        "renumber_template_draft", Map.of("id", TEMPLATE_IRI, "version", "2.0.0"),
         "create_template_draft", Map.of("id", TEMPLATE_IRI, "version", "1.1.0", "folder_id", FOLDER),
         "set_template_open", Map.of("id", TEMPLATE_IRI, "open", true));
     for (int status : List.of(400, 403, 409, 412, 428, 503))
@@ -895,7 +940,7 @@ final class CedarRestToolsTest
         assertRefused(invoke(http, name, args), status, name);
         assertFalse(http.last().method().equals("GET"), name + " read again after a refusal: " + http.calls);
       });
-    for (String name : List.of("publish_template", "set_template_open")) {
+    for (String name : List.of("publish_template", "renumber_template_draft", "set_template_open")) {
       FakeHttp http = new FakeHttp(404, "{\"errorKey\":\"notFound\"}");
       var result = invoke(http, name, writes.get(name));
       assertTrue(result.isError() && text(result).contains("HTTP 404"), text(result));
@@ -909,6 +954,11 @@ final class CedarRestToolsTest
     var published = invoke(http, "publish_template", Map.of("id", TEMPLATE_IRI, "version", "1.0.0"));
     assertFalse(published.isError(), text(published));
     assertTrue(text(published).contains("was published, but re-reading it returned HTTP 404"), text(published));
+
+    http = lifecycleServer(ArtifactType.TEMPLATE, 200, 404);
+    var renumbered = invoke(http, "renumber_template_draft", Map.of("id", TEMPLATE_IRI, "version", "2.0.0"));
+    assertFalse(renumbered.isError(), text(renumbered));
+    assertTrue(text(renumbered).contains("was renumbered, but re-reading it returned HTTP 404"), text(renumbered));
 
     http = lifecycleServer(ArtifactType.TEMPLATE, 201, 404);
     Map<String, Object> draft = Map.of("id", TEMPLATE_IRI, "version", "1.1.0", "folder_id", FOLDER);
@@ -935,6 +985,9 @@ final class CedarRestToolsTest
       String publish = tool(http, "publish_" + type.noun).tool().description();
       for (String phrase : List.of("WRITES", "PUBLISHING CANNOT BE UNDONE", "Confirm the", "latest version"))
         assertTrue(publish.contains(phrase), publish);
+      String renumber = tool(http, "renumber_" + type.noun + "_draft").tool().description();
+      for (String phrase : List.of("WRITES", "pav:version", "Confirm the", "no successor", "strictly greater"))
+        assertTrue(renumber.contains(phrase), renumber);
       String draft = tool(http, "create_" + type.noun + "_draft").tool().description();
       for (String phrase : List.of("WRITES", "must be published and the latest", "at most one successor", "Confirm the"))
         assertTrue(draft.contains(phrase), draft);

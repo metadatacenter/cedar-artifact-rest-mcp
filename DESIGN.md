@@ -6,9 +6,9 @@ Principles governing what belongs in `cedar-artifact-rest-mcp`. Read before addi
 
 This MCP wraps the CEDAR **resource server**. It manages templates, template elements,
 template fields, template instances and standalone value constraints. That covers an artifact's
-lifecycle: publishing a draft, starting its successor and opening it to the public. Each of these
-acts on one artifact the caller names. The draft command can also copy a template's instances in
-bulk, which its tool leaves out.
+lifecycle: publishing a draft, renumbering a head draft, starting its successor and opening it to
+the public. Each of these acts on one artifact the caller names. The draft command can also copy a
+template's instances in bulk, which its tool leaves out.
 
 Discovery is limited to `search_resources` (`GET /search`). Callers can find artifacts before
 they know an IRI. The server interprets search expressions, applies permissions and filters,
@@ -102,9 +102,9 @@ confirmation, so the tool surface makes the danger unmistakable.
 
 Every write to an existing artifact asserts the revision it read, through `If-Match`, so a change made
 in between is refused rather than overwritten. The revision comes from the record the write changes.
-An update, a publication and a delete assert the artifact's own entity tag. `set_*_open` changes the
-resource record, so it asserts the tag of `/details`. The draft command creates a new artifact and
-takes no precondition. Reads and `validate_artifact` are
+An update, a publication, a draft renumbering and a delete assert the artifact's own entity tag.
+`set_*_open` changes the resource record, so it asserts the tag of `/details`. The draft command
+creates a new artifact and takes no precondition. Reads and `validate_artifact` are
 side-effect-free.
 
 ## Principle 7 — Stateless; config and secrets from the environment

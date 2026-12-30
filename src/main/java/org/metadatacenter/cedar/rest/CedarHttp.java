@@ -20,8 +20,8 @@ public interface CedarHttp
    *                     ignored when there is no body
    * @param accept       the serialization to ask for in the response
    * @param ifMatch      the entity tag a write asserts it is replacing, sent as {@code If-Match}, or
-   *                     {@code null} to assert nothing. CEDAR requires one to update, publish, open or
-   *                     delete an artifact, and answers 428 without it.
+   *                     {@code null} to assert nothing. CEDAR requires one to update, publish, renumber,
+   *                     open or delete an artifact, and answers 428 without it.
    * @return the status, body and entity tag of the response
    */
   CedarResponse request(String method, String pathAndQuery, @Nullable String body,

@@ -85,6 +85,7 @@ final class CedarRestSecurityTest
       if (type != ArtifactType.INSTANCE) {
         tools.put("get_" + type.noun + "_versions", Map.of());
         tools.put("publish_" + type.noun, Map.of("version", "1.0.0"));
+        tools.put("renumber_" + type.noun + "_draft", Map.of("version", "2.0.0"));
       }
       tools.put("set_" + type.noun + "_open", Map.of("open", true));
     }
@@ -93,7 +94,7 @@ final class CedarRestSecurityTest
   }
 
   /** A path tail the tools legitimately append after the identifier segment. */
-  private static final Pattern TAIL = Pattern.compile("(\\?compact=true|\\?detach_bindings=true|/publication|/references|/details|/report|/versions)?");
+  private static final Pattern TAIL = Pattern.compile("(\\?compact=true|\\?detach_bindings=true|/publication|/version|/references|/details|/report|/versions)?");
 
   @Test void hostile_ids_never_leave_the_collection_or_the_server()
   {
@@ -256,6 +257,15 @@ final class CedarRestSecurityTest
       assertFalse(result.isError(), text(result));
       String payload = http.write().body();
       JsonNode parsed = assertDoesNotThrowParse(payload);
+      assertEquals(1, parsed.size(), payload);
+      assertEquals(version, parsed.get("newVersion").asText(), payload);
+
+      http = new CedarRestToolsTest.FakeHttp(200, TEMPLATE_YAML);
+      result = call(http, "renumber_value_constraint_draft",
+          Map.of("id", "value-constraints/" + UUID, "version", version));
+      assertFalse(result.isError(), text(result));
+      payload = http.write().body();
+      parsed = assertDoesNotThrowParse(payload);
       assertEquals(1, parsed.size(), payload);
       assertEquals(version, parsed.get("newVersion").asText(), payload);
 
@@ -512,7 +522,7 @@ final class CedarRestSecurityTest
   {
     CedarRestToolsTest.FakeHttp http = new CedarRestToolsTest.FakeHttp(200, TEMPLATE_YAML);
     List<ArtifactCrudTools.RegisteredTool> tools = CedarRestMcpServer.tools(http, NO_KEY);
-    assertEquals(51, tools.size());
+    assertEquals(55, tools.size());
     assertTimeoutPreemptively(Duration.ofMinutes(2), () -> {
       for (ArtifactCrudTools.RegisteredTool tool : tools) {
         String name = tool.tool().name();
@@ -566,8 +576,8 @@ final class CedarRestSecurityTest
             args.remove("id");
           assertClean(tool, describe(artifact), call(new CedarRestToolsTest.FakeHttp(200, TEMPLATE_YAML), tool, args));
         }
-      for (String tool : List.of("get_template", "delete_template", "publish_value_constraint", "create_template_draft",
-          "set_template_open"))
+      for (String tool : List.of("get_template", "delete_template", "publish_value_constraint",
+          "renumber_template_draft", "create_template_draft", "set_template_open"))
         assertClean(tool, "a 5 MB id", call(new CedarRestToolsTest.FakeHttp(200, TEMPLATE_YAML), tool,
             Map.of("id", huge, "version", huge, "folder_id", huge, "open", true)));
     });

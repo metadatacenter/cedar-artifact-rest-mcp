@@ -103,7 +103,8 @@ final class EndToEndStdioIT
           assertTrue(names.contains(verb + "_" + noun),
               "missing " + verb + "_" + noun + "; got " + names);
       for (String noun : List.of("template", "element", "field", "value_constraint"))
-        for (String name : List.of("publish_" + noun, "create_" + noun + "_draft", "set_" + noun + "_open"))
+        for (String name : List.of("publish_" + noun, "renumber_" + noun + "_draft", "create_" + noun + "_draft",
+            "set_" + noun + "_open"))
           assertTrue(names.contains(name), "missing " + name + "; got " + names);
       assertTrue(names.contains("set_instance_open"), "missing set_instance_open; got " + names);
       assertTrue(names.contains("list_value_constraint_references"), "missing list_value_constraint_references; got " + names);
@@ -116,7 +117,7 @@ final class EndToEndStdioIT
         if (!"instance".equals(noun))
           assertTrue(names.contains("get_" + noun + "_versions"), "missing get_" + noun + "_versions; got " + names);
       }
-      assertEquals(51, names.size(), "unexpected registered tools: " + names);
+      assertEquals(55, names.size(), "unexpected registered tools: " + names);
 
       assertEquals("pong: it (cedar-artifact-rest-mcp " + version + ") CEDAR target: "
           + "http://127.0.0.1:1 (explicit CEDAR_BASE_URL)", ping(stdin, stdout, stderr, 3, "it"));
@@ -270,8 +271,11 @@ final class EndToEndStdioIT
             "set_template_open", Map.of("id", published, "open", true), false));
         assertEquals("type: template\nname: Demo\nid: " + draft + "\n", call(stdin, stdout, stderr, 4,
             "create_template_draft", Map.of("id", published, "version", "1.1.0", "folder_id", folder), false));
+        assertEquals("type: template\nname: Demo\nid: " + draft + "\n", call(stdin, stdout, stderr, 5,
+            "renumber_template_draft", Map.of("id", draft, "version", "2.0.0"), false));
 
         String route = "/templates/11111111-1111-4111-8111-111111111111";
+        String draftRoute = "/templates/22222222-2222-4222-8222-222222222222";
         assertEquals(List.of(
             "GET " + route + "?compact=true",
             "PATCH " + route + "/publication application/json \"3-yaml-compact-v2\" {\"newVersion\":\"1.0.0\"}",
@@ -280,7 +284,10 @@ final class EndToEndStdioIT
             "PATCH " + route + " application/merge-patch+json \"graph-4\" {\"isOpen\":true}",
             "POST /command/create-draft-artifact application/json null {\"@id\":\"templates/11111111-1111-4111-8111-"
                 + "111111111111\",\"newVersion\":\"1.1.0\",\"folderId\":\"" + folder + "\",\"propagateSharing\":false}",
-            "GET /templates/22222222-2222-4222-8222-222222222222?compact=true"), requests);
+            "GET " + draftRoute + "?compact=true",
+            "GET " + draftRoute + "?compact=true",
+            "PATCH " + draftRoute + "/version application/json \"3-yaml-compact-v2\" {\"newVersion\":\"2.0.0\"}",
+            "GET " + draftRoute + "?compact=true"), requests);
         assertFalse(snapshot(stderr).contains("stdio-test-only"));
       } finally {
         stop(server);
@@ -320,6 +327,8 @@ final class EndToEndStdioIT
         "{\"name\":\"create_template\",\"arguments\":{\"artifact\":" + jackson.writeValueAsString(bomb.toString()) + "}}",
         "{\"name\":\"validate_artifact\",\"arguments\":{\"artifact\":" + jackson.writeValueAsString(deepJson) + "}}",
         "{\"name\":\"publish_value_constraint\",\"arguments\":{\"id\":\"value-constraints/x\",\"version\":7}}",
+        "{\"name\":\"renumber_template_draft\",\"arguments\":{\"id\":\"templates/../users\",\"version\":\"2.0.0\"}}",
+        "{\"name\":\"renumber_value_constraint_draft\",\"arguments\":{\"id\":\"value-constraints/x\",\"version\":7}}",
         "{\"name\":\"create_template_draft\",\"arguments\":{\"id\":\"template-fields/../users\",\"version\":\"1.1.0\","
             + "\"folder_id\":\"folders/x\"}}",
         "{\"name\":\"set_template_open\",\"arguments\":{\"id\":\"templates/x\",\"open\":\"true\"}}",

@@ -18,7 +18,8 @@ import java.util.regex.Pattern;
 /**
  * Builds the tools that act on one artifact, for each {@link ArtifactType}, against a
  * {@link CedarHttp}: {@code get / create / update / delete}, the details, report and version reads, and
- * the lifecycle writes that publish a draft, start the next draft and open an artifact to the public. The five artifact kinds differ only by path segment and tool noun,
+ * the lifecycle writes that publish a draft, renumber a head draft, start the next draft and open an
+ * artifact to the public. The five artifact kinds differ only by path segment and tool noun,
  * so the tools are generated rather than written out as near-identical classes; the server
  * registers them in a loop.
  *
@@ -88,6 +89,7 @@ final class ArtifactCrudTools
       if (type != ArtifactType.INSTANCE) {
         tools.add(versionsTool(type, http));
         tools.add(publishTool(type, http));
+        tools.add(renumberDraftTool(type, http));
         tools.add(createDraftTool(type, http));
       }
       tools.add(setOpenTool(type, http));
@@ -315,10 +317,10 @@ final class ArtifactCrudTools
   }
 
   /**
-   * Answer an update, a publication or a new draft with the stored artifact, fetched after the write.
-   * Each of those requests answers with the folder record rather than the artifact, so returning that
-   * would leave the caller without the artifact it just wrote. If the fetch fails the write still
-   * happened, so the folder record is returned instead, with what went wrong.
+   * Answer an update, a publication, a draft renumbering or a new draft with the stored artifact,
+   * fetched after the write. Each of those requests answers with the folder record rather than the
+   * artifact, so returning that would leave the caller without the artifact it just wrote. If the
+   * fetch fails the write still happened, so the folder record is returned instead, with what went wrong.
    *
    * @param done what the write did to the artifact, as a past participle for the fallback note
    */
@@ -464,7 +466,7 @@ final class ArtifactCrudTools
     return response.isSuccess() ? success(response.body()) : serverError(response);
   }
 
-  // ---------------------------------------------------------------- publish, next draft, OpenView
+  // ---------------------------------------------------------------- publish, renumber draft, next draft, OpenView
 
   private static RegisteredTool publishTool(ArtifactType type, CedarHttp http)
   {
@@ -521,6 +523,63 @@ final class ArtifactCrudTools
           if (!response.isSuccess())
             return serverError(response);
           return refetch(type, id, http, wanted(args), response, "published");
+        };
+
+    return new RegisteredTool(tool, handler);
+  }
+
+  private static RegisteredTool renumberDraftTool(ArtifactType type, CedarHttp http)
+  {
+    Map<String, Object> properties = new LinkedHashMap<>();
+    properties.put("id", idProperty(type));
+    properties.put("version", Map.of(
+        "type", "string",
+        "description", "New semantic version for the head draft, e.g. '2.0.0'. Must be three dot-separated "
+            + "non-negative integers above 0.0.0 and strictly greater than any published predecessor's version."));
+    properties.put("format", formatProperty());
+
+    Map<String, Object> schema = ToolSchemas.object(properties, List.of("id", "version"));
+
+    McpSchema.Tool tool = McpSchema.Tool.builder("renumber_" + type.noun + "_draft", schema)
+        .title("Renumber a draft CEDAR " + type.noun)
+        .description(
+            "Changes the semantic version (pav:version) of a head draft CEDAR " + type.noun
+                + " without publishing it (PATCH /" + type.pathSegment + "/{id}/version with If-Match). "
+                + "WRITES to the server. Confirm the " + type.noun + " and the new version with the user "
+                + "before calling. Only a draft with no successor (the head of its version series) can be "
+                + "renumbered, and the caller must own it and have permission to update it. The new version "
+                + "must be three dot-separated non-negative integers above 0.0.0 and strictly greater than "
+                + "any published predecessor's version; read the series with get_" + type.noun + "_versions. "
+                + "Published artifacts cannot be renumbered. The id, content and draft status do not change. "
+                + "Returns the renumbered " + type.noun + " as compact, read-only YAML, or as JSON only if "
+                + "you pass format: json."
+                + (type == ArtifactType.VALUE_CONSTRAINT ? " Definition writes may be disabled." : ""))
+        .build();
+
+    BiFunction<McpSyncServerExchange, McpSchema.CallToolRequest, McpSchema.CallToolResult> handler =
+        (exchange, request) -> {
+          Map<String, Object> args = args(request);
+          String id = str(args, "id");
+          if (id == null || id.isBlank())
+            return error("id is required (type/uuid or the artifact's full @id IRI)");
+          String version = str(args, "version");
+          if (version == null || version.isBlank())
+            return error("version is required (e.g. '2.0.0')");
+          CedarHttp.CedarResponse response;
+          try {
+            CedarHttp.CedarResponse current = readForPrecondition(type, id, http);
+            if (!current.isSuccess())
+              return serverError(current);
+            String payload = ArtifactCodec.compactJson(
+                JsonNodeFactory.instance.objectNode().put("newVersion", version));
+            response = http.request("PATCH", idPath(type, id) + "/version",
+                payload, ArtifactFormat.JSON, ArtifactFormat.JSON, current.etag());
+          } catch (RuntimeException e) {
+            return error(e.getMessage());
+          }
+          if (!response.isSuccess())
+            return serverError(response);
+          return refetch(type, id, http, wanted(args), response, "renumbered");
         };
 
     return new RegisteredTool(tool, handler);
@@ -894,10 +953,11 @@ final class ArtifactCrudTools
   /**
    * Read an artifact for the entity tag a write must assert against.
    *
-   * <p>CEDAR answers 428 to an update, a publication or a delete that carries no {@code If-Match}, so a write costs
-   * a read first. The compact YAML form is read because it is the smallest of the three, and the
-   * body is discarded: CEDAR reads the revision out of whichever representation's tag it is given,
-   * so {@code "3-yaml-compact-v2"} asserts revision 3 exactly as {@code "3"} does.
+   * <p>CEDAR answers 428 to an update, a publication, a draft renumbering or a delete that carries no
+   * {@code If-Match}, so a write costs a read first. The compact YAML form is read because it is the
+   * smallest of the three, and the body is discarded: CEDAR reads the revision out of whichever
+   * representation's tag it is given, so {@code "3-yaml-compact-v2"} asserts revision 3 exactly as
+   * {@code "3"} does.
    */
   private static CedarHttp.CedarResponse readForPrecondition(ArtifactType type, String id, CedarHttp http)
   {

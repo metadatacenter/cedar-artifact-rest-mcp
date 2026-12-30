@@ -148,9 +148,9 @@ first.
 
 ## Tools
 
-The server registers **51 tools**. All five artifact kinds support create, fetch, update,
+The server registers **55 tools**. All five artifact kinds support create, fetch, update,
 delete, details, reports and public visibility. The four versioned kinds also support versions,
-publication and drafts. An artifact travels in the
+publication, draft renumbering and next drafts. An artifact travels in the
 serialization it was written in and comes back in the one the caller asked for (see
 [DESIGN.md](./DESIGN.md) Principle 3): YAML by default, JSON with `format: json`. A non-2xx server
 response is surfaced as an error result carrying the status and body (errors are content, never
@@ -167,6 +167,7 @@ thrown).
 | Reports | `get_template_report` · `get_element_report` · `get_field_report` · `get_instance_report` · `get_value_constraint_report` |
 | Versions | `get_template_versions` · `get_element_versions` · `get_field_versions` · `get_value_constraint_versions` |
 | Publish | `publish_template` · `publish_element` · `publish_field` · `publish_value_constraint` |
+| Renumber draft | `renumber_template_draft` · `renumber_element_draft` · `renumber_field_draft` · `renumber_value_constraint_draft` |
 | Next draft | `create_template_draft` · `create_element_draft` · `create_field_draft` · `create_value_constraint_draft` |
 | Public visibility | `set_template_open` · `set_element_open` · `set_field_open` · `set_instance_open` · `set_value_constraint_open` |
 | Value constraint use | `list_value_constraint_references` |
@@ -305,6 +306,24 @@ published artifact, re-read after the write.
 | `409` | A later version exists. |
 | `412` | The artifact changed while the tool was publishing it. Read it again before retrying. |
 | `503` | A terminology source could not be verified. The draft is unchanged. |
+
+### `renumber_{template,element,field,value_constraint}_draft(id, version)`
+
+Changes the semantic version (`pav:version`) of a head draft without publishing it
+(`PATCH /{type}/{id}/version` with `If-Match`). **Writes to the server.** Confirm with the user
+before calling. The artifact must be a draft with no successor (the head of its version series),
+and the caller must own it and have permission to update it. `version` must be three dot-separated
+non-negative integers above `0.0.0` and strictly greater than any published predecessor's version
+(check `get_*_versions`). The identifier, content and draft status do not change. Returns the
+renumbered draft, re-read after the write.
+
+| Status | Meaning |
+|---|---|
+| `400` | The version is invalid or not above the published predecessor's version, or the artifact is already published. |
+| `403` | The caller does not own the artifact, lacks update permission, or the deployment has disabled value constraint writes. |
+| `409` | The draft is not the head of its series (a successor exists) or another lifecycle transition conflicted. |
+| `412` | The artifact changed while the tool was renumbering it. Read it again before retrying. |
+| `428` | The request reached the server without an `If-Match` precondition. |
 
 ### `create_{template,element,field,value_constraint}_draft(id, version, folder_id, propagate_sharing?)`
 
