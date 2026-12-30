@@ -268,8 +268,9 @@ Returns the resource-server report (`GET /{type}/{id}/report`, JSON) for the art
 
 ### `get_{template,element,field,value_constraint}_versions(id)`
 
-Lists all versions in the artifact's version series (`GET /{type}/{id}/versions`, JSON). Available
-for the four versioned schema artifact kinds (not instances). Read-only.
+Lists the versions the caller can read in the artifact's version series, newest first
+(`GET /{type}/{id}/versions`, JSON). Available for the four versioned schema artifact kinds
+(not instances). Read-only.
 
 ### `validate_artifact(artifact)`
 

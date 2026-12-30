@@ -428,9 +428,9 @@ final class ArtifactCrudTools
     McpSchema.Tool tool = McpSchema.Tool.builder("get_" + type.noun + "_versions", schema)
         .title("List versions of a CEDAR " + type.noun)
         .description(
-            "Returns all versions in the version series of a CEDAR " + type.noun
-                + " (GET /" + type.pathSegment + "/{id}/versions as JSON), with each version's "
-                + "identifier, version number, and publication status. Read-only.")
+            "Returns the versions the caller can read in the version series of a CEDAR " + type.noun
+                + ", newest first (GET /" + type.pathSegment + "/{id}/versions as JSON), with each "
+                + "version's identifier, version number, and publication status. Read-only.")
         .build();
 
     BiFunction<McpSyncServerExchange, McpSchema.CallToolRequest, McpSchema.CallToolResult> handler =

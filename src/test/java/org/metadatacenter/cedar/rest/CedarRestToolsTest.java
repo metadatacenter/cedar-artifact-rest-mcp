@@ -856,6 +856,11 @@ final class CedarRestToolsTest
       assertEquals(ArtifactFormat.JSON, reportHttp.last().accept());
 
       if (type != ArtifactType.INSTANCE) {
+        String description = tool(detailsHttp, "get_" + type.noun + "_versions").tool().description();
+        assertTrue(description.contains("versions the caller can read"), description);
+        assertTrue(description.contains("newest first"), description);
+        assertFalse(description.toLowerCase(java.util.Locale.ROOT).contains("all versions"), description);
+
         FakeHttp versionsHttp = new FakeHttp(200, "[{\"version\":\"0.0.1\"}]");
         McpSchema.CallToolResult v = invoke(versionsHttp, "get_" + type.noun + "_versions", Map.of("id", id));
         assertFalse(v.isError(), text(v));
