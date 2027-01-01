@@ -55,15 +55,17 @@ final class ArtifactCrudTools
       Omit static fields, unanswered ordinary fields and empty entries in repeating fields.
       Keep a cleared Boolean's typed null in its position. Preserve empty repeated elements
       with type: element-instance. Respect each field's minItems and maxItems.
-      For an attribute-value field, put the group beside 'children:' at the same level.
-      Use the field key for the group and the attribute names for its entries. Preserve each
-      propertyIri even when the attribute has no value. Attribute answers are literal only.
-        Custom Properties:
-          color:
-            propertyIri: https://example.org/color
-            value: red
-          size:
-            propertyIri: https://example.org/size
+      For an attribute-value field, put the group under 'attributeGroups:', which sits at the
+      same level as 'children:'. Use the field key for the group and the attribute names for
+      its entries. Preserve each propertyIri even when the attribute has no value. Attribute
+      answers are literal only.
+        attributeGroups:
+          Custom Properties:
+            color:
+              propertyIri: https://example.org/color
+              value: red
+            size:
+              propertyIri: https://example.org/size
       """;
 
   /** A built tool paired with its handler, ready to hand to {@code McpServer...toolCall}. */

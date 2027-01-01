@@ -108,7 +108,7 @@ final class CedarRestToolsTest
       assertTrue(description.contains("type: element-instance"), description);
       assertFalse(description.contains("YAML has no way"), description);
       assertTrue(description.endsWith(ArtifactCrudTools.INSTANCE_VALUE_VOCABULARY), description);
-      assertTrue(description.contains("Custom Properties:\n    color:\n      propertyIri: https://example.org/color\n      value: red"), description);
+      assertTrue(description.contains("attributeGroups:\n    Custom Properties:\n      color:\n        propertyIri: https://example.org/color\n        value: red"), description);
       assertFalse(description.contains("no compact-form spelling"), description);
       assertFalse(description.contains("Omit them"), description);
     }
@@ -765,12 +765,13 @@ final class CedarRestToolsTest
             - {datatype: xsd:boolean, value: true}
           Visits:
             - type: element-instance
-        Custom Properties:
-          color:
-            propertyIri: https://example.org/color
-            value: red
-          size:
-            propertyIri: https://example.org/size
+        attributeGroups:
+          Custom Properties:
+            color:
+              propertyIri: https://example.org/color
+              value: red
+            size:
+              propertyIri: https://example.org/size
         """;
     FakeHttp http = new FakeHttp(201, yaml);
     var created = invoke(http, "create_instance", Map.of("artifact", yaml));

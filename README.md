@@ -120,7 +120,8 @@ Omit static fields, unanswered ordinary fields and empty entries in a repeating 
 Keep a cleared Boolean as `{datatype: xsd:boolean, value: null}`, including its position in a list.
 A repeated element can retain an empty occurrence with `type: element-instance`.
 
-An attribute-value group sits beside `children` at its own level. Preserve each attribute's
+Attribute-value groups sit under `attributeGroups`, beside the `children` of the instance or
+element that holds them. Preserve each attribute's
 `propertyIri`, even for an unanswered attribute. The template cannot restore a dynamic
 attribute mapping, so both compact and full instance YAML carry it. For a template that
 declares a `Custom Properties` group, an instance can look like this.
@@ -129,12 +130,13 @@ declares a `Custom Properties` group, an instance can look like this.
 type: instance
 name: "Sample"
 isBasedOn: "https://repo.metadatacenter.org/templates/10000000-0000-4000-8000-000000000001"
-Custom Properties:
-  color:
-    propertyIri: "https://example.org/color"
-    value: "red"
-  size:
-    propertyIri: "https://example.org/size"
+attributeGroups:
+  Custom Properties:
+    color:
+      propertyIri: "https://example.org/color"
+      value: "red"
+    size:
+      propertyIri: "https://example.org/size"
 ```
 
 *Delete the template.*
