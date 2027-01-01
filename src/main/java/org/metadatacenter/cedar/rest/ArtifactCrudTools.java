@@ -58,8 +58,8 @@ final class ArtifactCrudTools
       For an attribute-value field, put a mapping under 'children:' at the field's key, with the
       attribute names for its entries. Preserve each propertyIri even when the attribute has no
       value. Attribute answers are literal only. An attribute may not be named value, id, label,
-      notation, prefLabel, language, datatype, instanceType, sourceSystem, sourceIri,
-      sourceVersion, type, children or annotations.
+      notation, prefLabel, language, datatype, instanceType, vocabulary, type, children or
+      annotations.
         children:
           Custom Properties:
             color:
