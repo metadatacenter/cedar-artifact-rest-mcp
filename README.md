@@ -1,8 +1,10 @@
 # cedar-artifact-rest-mcp
 
+[![CI](https://github.com/metadatacenter/cedar-artifact-rest-mcp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/metadatacenter/cedar-artifact-rest-mcp/actions/workflows/ci.yml)
+
 An MCP server that manages CEDAR **artifacts** — templates, elements, fields, instances, and standalone value constraints —
 through the CEDAR [**resource-server REST API**](https://resource.metadatacenter.org/api/). It is the I/O counterpart to
-[`cedar-artifact-mcp`](../cedar-artifact-mcp). That one builds, converts, and validates artifacts
+[`cedar-artifact-mcp`](https://github.com/metadatacenter/cedar-artifact-mcp). That one builds, converts, and validates artifacts
 in memory; this one persists them to, and fetches them from, a live CEDAR server.
 
 Use `search_resources` to find accessible resources by text, possible answers or filters.
@@ -18,7 +20,7 @@ deferred work.
 A typical session looks like the following — natural-language prompts the user gives the LLM,
 which it translates into REST MCP tool calls against a live CEDAR server. This MCP is the
 **persistence half** of the pipeline — author and shape an artifact in memory with
-[`cedar-artifact-mcp`](../cedar-artifact-mcp), then hand it here to validate, save, fetch, update,
+[`cedar-artifact-mcp`](https://github.com/metadatacenter/cedar-artifact-mcp), then hand it here to validate, save, fetch, update,
 or remove it.
 
 **Before writing**, call [`ping`](#pingmessage) with a short message such as `check`. Confirm that
